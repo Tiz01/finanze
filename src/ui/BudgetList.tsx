@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useData } from '../db/DataProvider';
 import type { BudgetProgress, BudgetStatus } from '../domain/budgets';
-import { formatCents } from '../domain/money';
 import { BudgetSheet } from './BudgetSheet';
+import { useMoney, type Money } from './money';
 
 // Un obiettivo non ancora raggiunto è neutro: diventa verde solo quando è raggiunto.
 const TONES: Record<BudgetStatus, { fill: string; track: string }> = {
@@ -13,21 +13,21 @@ const TONES: Record<BudgetStatus, { fill: string; track: string }> = {
   raggiunto: { fill: 'bg-good', track: 'bg-good/20' },
 };
 
-export function budgetStatusText({ budget, pot, remainingCents, status }: BudgetProgress): string {
+function statusText({ budget, pot, remainingCents, status }: BudgetProgress, money: Money): string {
   switch (status) {
     case 'superato':
-      return `Superata di ${formatCents(-remainingCents)}`;
+      return `Superata di ${money.format(-remainingCents)}`;
     case 'raggiunto':
       return pot ? 'Ci hai messo tutto' : 'Obiettivo raggiunto';
     case 'in-corso':
-      return pot ? `Mancano ${formatCents(remainingCents)} da mettere` : `Mancano ${formatCents(remainingCents)}`;
+      return pot ? `Mancano ${money.format(remainingCents)} da mettere` : `Mancano ${money.format(remainingCents)}`;
     case 'vicino':
       if (remainingCents === 0) return 'Limite raggiunto';
-      return pot ? `Solo ${formatCents(remainingCents)} prima del limite` : `Restano solo ${formatCents(remainingCents)}`;
+      return pot ? `Solo ${money.format(remainingCents)} prima del limite` : `Restano solo ${money.format(remainingCents)}`;
     case 'regolare':
       // Con un conto suo «restano» si confonderebbe con i soldi che ci sono dentro.
-      if (pot) return `Ancora ${formatCents(remainingCents)} prima del limite`;
-      return budget.categoryIds.length === 0 && !budget.accountId ? 'Tocca per scegliere cosa conta' : `Restano ${formatCents(remainingCents)}`;
+      if (pot) return `Ancora ${money.format(remainingCents)} prima del limite`;
+      return budget.categoryIds.length === 0 && !budget.accountId ? 'Tocca per scegliere cosa conta' : `Restano ${money.format(remainingCents)}`;
   }
 }
 
@@ -51,19 +51,20 @@ function StatusIcon({ status }: { status: BudgetStatus }) {
 }
 
 function BudgetRow({ progress, onPress }: { progress: BudgetProgress; onPress: () => void }) {
+  const money = useMoney();
   const { budget, fill, pot, status, usedCents } = progress;
   const tone = TONES[status];
-  const target = ` di ${formatCents(budget.amountCents)}`;
+  const target = ` di ${money.format(budget.amountCents)}`;
 
   return (
     <button type="button" onClick={onPress} className="block w-full px-4 py-3 text-left active:bg-bg">
       <span className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 truncate">{budget.name}</span>
         {pot ? (
-          <span className={`shrink-0 font-semibold tabular-nums ${pot.balanceCents < 0 ? 'text-danger' : ''}`}>{formatCents(pot.balanceCents)}</span>
+          <span className={`shrink-0 font-semibold tabular-nums ${money.isNegative(pot.balanceCents) ? 'text-danger' : ''}`}>{money.format(pot.balanceCents)}</span>
         ) : (
           <span className="shrink-0 text-sm tabular-nums">
-            {formatCents(usedCents)} <span className="text-muted">{target}</span>
+            {money.format(usedCents)} <span className="text-muted">{target}</span>
           </span>
         )}
       </span>
@@ -71,7 +72,7 @@ function BudgetRow({ progress, onPress }: { progress: BudgetProgress; onPress: (
         <span className="flex items-center justify-between gap-3 text-xs text-muted">
           <span className="flex min-w-0 items-center gap-1">
             <StatusIcon status={status} />
-            {budgetStatusText(progress)}
+            {statusText(progress, money)}
           </span>
           <span className="shrink-0">{pot.shared ? 'sul conto' : 'nella busta'}</span>
         </span>
@@ -82,18 +83,18 @@ function BudgetRow({ progress, onPress }: { progress: BudgetProgress; onPress: (
       {pot ? (
         <span className="mt-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted tabular-nums">
           <span>
-            Messi {formatCents(pot.paidInCents)}
+            Messi {money.format(pot.paidInCents)}
             {budget.kind === 'obiettivo' && target}
           </span>
           <span>
-            Spesi {formatCents(pot.spentCents)}
+            Spesi {money.format(pot.spentCents)}
             {budget.kind === 'tetto' && target}
           </span>
         </span>
       ) : (
         <span className="mt-1 flex items-center gap-1 text-xs text-muted">
           <StatusIcon status={status} />
-          {budgetStatusText(progress)}
+          {statusText(progress, money)}
         </span>
       )}
     </button>

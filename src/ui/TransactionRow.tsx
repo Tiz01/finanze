@@ -1,24 +1,24 @@
 import { useMemo } from 'react';
 import { useData } from '../db/DataProvider';
-import { formatMicros, formatQuotes } from '../domain/investments';
-import { formatCents, formatSignedCents } from '../domain/money';
+import { formatMicros } from '../domain/investments';
 import { isTrade } from '../domain/trades';
 import { reimbursedTotals } from '../domain/transactions';
 import type { Account, Category, Holding, Transaction } from '../domain/types';
+import { useMoney, type Money } from './money';
 
-function amountView(transaction: Transaction): { text: string; className: string } {
+function amountView(transaction: Transaction, money: Money): { text: string; className: string } {
   switch (transaction.type) {
     case 'uscita':
-      return { text: formatCents(-transaction.amountCents), className: '' };
+      return { text: money.format(-transaction.amountCents), className: '' };
     case 'entrata':
-      return { text: formatSignedCents(transaction.amountCents), className: 'text-positive' };
+      return { text: money.formatSigned(transaction.amountCents), className: 'text-positive' };
     case 'trasferimento':
-      return { text: formatCents(transaction.amountCents), className: 'text-muted' };
+      return { text: money.format(transaction.amountCents), className: 'text-muted' };
     case 'rettifica':
     case 'vendita':
-      return { text: formatSignedCents(transaction.amountCents), className: 'text-muted' };
+      return { text: money.formatSigned(transaction.amountCents), className: 'text-muted' };
     case 'acquisto':
-      return { text: formatCents(-transaction.amountCents), className: 'text-muted' };
+      return { text: money.format(-transaction.amountCents), className: 'text-muted' };
   }
 }
 
@@ -46,7 +46,11 @@ export function useRowLookups(): RowLookups {
 }
 
 /** Icona, nome e dettagli di un movimento. */
-export function describeMovement(transaction: Transaction, lookups: RowLookups): { icon: string; title: string; details: string } {
+export function describeMovement(
+  transaction: Transaction,
+  lookups: RowLookups,
+  formatQuotes: Money['formatQuotes'],
+): { icon: string; title: string; details: string } {
   const accountName = lookups.accounts.get(transaction.accountId)?.name ?? '';
   if (isTrade(transaction)) {
     const { holdingId, priceMicros, quantityMicros } = transaction.trade;
@@ -80,12 +84,13 @@ export function TransactionRow({
   /** In un pannello lo sfondo della riga è un altro: l'icona deve staccarsi lo stesso. */
   onSheet?: boolean;
 }) {
+  const money = useMoney();
   const category = transaction.categoryId ? lookups.categories.get(transaction.categoryId) : undefined;
-  const { details, icon, title } = describeMovement(transaction, lookups);
+  const { details, icon, title } = describeMovement(transaction, lookups, money.formatQuotes);
   const amount =
     countedCents === undefined
-      ? amountView(transaction)
-      : { text: formatSignedCents(countedCents), className: countedCents > 0 ? 'text-positive' : '' };
+      ? amountView(transaction, money)
+      : { text: money.formatSigned(countedCents), className: countedCents > 0 ? 'text-positive' : '' };
 
   const refunded = lookups.refunded.get(transaction.id);
   const original = transaction.reimbursesId ? lookups.transactions.get(transaction.reimbursesId) : undefined;
@@ -104,7 +109,7 @@ export function TransactionRow({
         <span className="block truncate">{title}</span>
         <span className="block truncate text-xs text-muted">{details}</span>
         {refunded !== undefined && (
-          <span className="block truncate text-xs text-positive">Rimborsati {formatCents(refunded)}</span>
+          <span className="block truncate text-xs text-positive">Rimborsati {money.format(refunded)}</span>
         )}
         {original && (
           <span className="block truncate text-xs text-muted">

@@ -5,13 +5,13 @@ import { ACCOUNT_TYPE_LABELS, defaultCountsAsLiquidity } from '../../domain/acco
 import { computeBalances, rewriteBalance } from '../../domain/balances';
 import { todayIso } from '../../domain/dates';
 import { interestFormValues, parseInterestForm } from '../../domain/interest';
-import { formatCents } from '../../domain/money';
 import { ACCOUNT_TYPES, type Account, type AccountType } from '../../domain/types';
 import { routeHref } from '../../router';
 import { AmountField } from '../../ui/AmountField';
 import { Button, ButtonRow, Field, ListGroup, SectionTitle, SelectInput, TextInput, ToggleRow } from '../../ui/controls';
 import { notify } from '../../ui/feedback';
 import { InterestFields } from '../../ui/InterestFields';
+import { useMoney } from '../../ui/money';
 import { Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 
@@ -162,6 +162,7 @@ function AccountForm({
 }
 
 export function Conti() {
+  const money = useMoney();
   const { accounts, transactions } = useData();
   const [editing, setEditing] = useState<Account | 'new' | null>(null);
 
@@ -182,7 +183,7 @@ export function Conti() {
   const archived = accounts.filter((account) => account.archived);
 
   const row = (account: Account) => (
-    <ButtonRow key={account.id} onClick={() => setEditing(account)} detail={formatCents(balances.get(account.id) ?? 0)}>
+    <ButtonRow key={account.id} onClick={() => setEditing(account)} detail={money.format(balances.get(account.id) ?? 0)}>
       <span className="block truncate">{account.name}</span>
       <span className="block truncate text-xs text-muted">
         {ACCOUNT_TYPE_LABELS[account.type]}
@@ -192,7 +193,7 @@ export function Conti() {
   );
 
   return (
-    <Screen title="Conti" back={{ href: routeHref('impostazioni'), label: 'Impostazioni' }}>
+    <Screen title="Conti" showsAmounts back={{ href: routeHref('impostazioni'), label: 'Impostazioni' }}>
       {active.length === 0 ? (
         <p className="pb-4 text-center text-muted">Aggiungi il primo conto con il saldo che vedi oggi nell’app della banca.</p>
       ) : (

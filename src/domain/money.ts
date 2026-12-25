@@ -16,6 +16,7 @@ export function formatCentsPlain(cents: number): string {
   return `${cents < 0 ? MINUS : ''}${groupThousands(units)},${decimals}`;
 }
 
+// Le schermate passano da `useMoney` in ui/money.ts, che copre gli importi quando l'occhio è chiuso.
 export function formatCents(cents: number, currency = 'EUR'): string {
   return `${formatCentsPlain(cents)}${NBSP}${CURRENCY_SYMBOLS[currency] ?? currency}`;
 }

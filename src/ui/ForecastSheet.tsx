@@ -1,10 +1,10 @@
 import { formatFullDate, formatShortDate } from '../domain/dates';
 import type { Forecast, ForecastItem } from '../domain/forecast';
-import { formatCents, formatSignedCents } from '../domain/money';
 import type { IsoDate } from '../domain/types';
 import { routeHref } from '../router';
-import { describeMovement, useRowLookups } from './TransactionRow';
+import { useMoney } from './money';
 import { Sheet } from './Sheet';
+import { describeMovement, useRowLookups } from './TransactionRow';
 
 function Row({ title, detail, amount, strong = false }: { title: string; detail?: string; amount: string; strong?: boolean }) {
   return (
@@ -20,22 +20,23 @@ function Row({ title, detail, amount, strong = false }: { title: string; detail?
 
 /** Come si arriva alla liquidità di fine mese, voce per voce. */
 export function ForecastSheet({ forecast, liquidityCents, today, onClose }: { forecast: Forecast; liquidityCents: number; today: IsoDate; onClose: () => void }) {
+  const money = useMoney();
   const lookups = useRowLookups();
-  const titleOf = ({ recurring, transaction }: ForecastItem) => recurring?.name ?? (transaction ? describeMovement(transaction, lookups).title : '');
+  const titleOf = ({ recurring, transaction }: ForecastItem) => recurring?.name ?? (transaction ? describeMovement(transaction, lookups, money.formatQuotes).title : '');
 
   return (
-    <Sheet title="A fine mese" onClose={onClose}>
+    <Sheet title="A fine mese" onClose={onClose} showsAmounts>
       <dl className="divide-y divide-line rounded-2xl bg-bg">
-        <Row title="Liquidità di oggi" amount={formatCents(liquidityCents)} />
+        <Row title="Liquidità di oggi" amount={money.format(liquidityCents)} />
         {forecast.items.map((item) => (
           <Row
             key={item.key}
             title={titleOf(item)}
             detail={`${formatShortDate(item.date, today)}${item.overdue ? ' · da confermare' : ''}`}
-            amount={formatSignedCents(item.cents)}
+            amount={money.formatSigned(item.cents)}
           />
         ))}
-        <Row title={formatFullDate(forecast.date)} amount={formatCents(forecast.cents)} strong />
+        <Row title={formatFullDate(forecast.date)} amount={money.format(forecast.cents)} strong />
       </dl>
       <p className="px-1 pt-3 text-sm text-muted">
         {forecast.items.length === 0

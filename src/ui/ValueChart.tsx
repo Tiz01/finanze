@@ -2,8 +2,8 @@ import { useState, type MouseEvent } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { axisTicks, thinOut } from '../domain/balances';
 import { formatFullDate, formatShortDate } from '../domain/dates';
-import { formatCents, formatCentsRounded } from '../domain/money';
 import type { IsoDate } from '../domain/types';
+import { useMoney } from './money';
 
 const AXIS_TEXT = { fontSize: 11, fill: 'var(--muted)' };
 const MARGIN = { top: 8, right: 12, bottom: 0, left: 0 };
@@ -38,6 +38,7 @@ export function ValueChart({
   /** Se c'è, disegna anche la seconda linea e la legenda. */
   baselineLabel?: string;
 }) {
+  const money = useMoney();
   // Il valore si legge sopra il grafico: un'etichetta che segue il dito finirebbe sotto il dito.
   const [selectedDate, setSelectedDate] = useState<IsoDate | null>(null);
   const selected = points.find((point) => point.date === selectedDate);
@@ -62,12 +63,12 @@ export function ValueChart({
       <p className="pb-2 text-sm text-muted" aria-live="polite">
         {selected ? (
           <>
-            {formatFullDate(selected.date)}: <span className="font-semibold text-ink">{formatCents(selected.cents)}</span>
-            {showBaseline && selected.baselineCents !== undefined && ` · costo ${formatCents(selected.baselineCents)}`}
+            {formatFullDate(selected.date)}: <span className="font-semibold text-ink">{money.format(selected.cents)}</span>
+            {showBaseline && selected.baselineCents !== undefined && ` · costo ${money.format(selected.baselineCents)}`}
           </>
         ) : (
           <>
-            Da {formatCents(first.cents)} a <span className="font-semibold text-ink">{formatCents(last.cents)}</span>
+            Da {money.format(first.cents)} a <span className="font-semibold text-ink">{money.format(last.cents)}</span>
           </>
         )}
       </p>
@@ -99,7 +100,7 @@ export function ValueChart({
               ticks={ticks}
               domain={[ticks[0] ?? 0, ticks.at(-1) ?? 0]}
               interval={0}
-              tickFormatter={formatCentsRounded}
+              tickFormatter={money.formatRounded}
             />
             {/* A gradini: tra un movimento e l'altro il valore resta fermo. */}
             {showBaseline && (
@@ -147,8 +148,8 @@ export function ValueChart({
             {thinOut(points, TABLE_ROWS).map((point) => (
               <tr key={point.date}>
                 <td className="py-1.5 text-muted">{formatFullDate(point.date)}</td>
-                <td className="py-1.5 text-right">{formatCents(point.cents)}</td>
-                {showBaseline && <td className="py-1.5 text-right">{formatCents(point.baselineCents ?? 0)}</td>}
+                <td className="py-1.5 text-right">{money.format(point.cents)}</td>
+                {showBaseline && <td className="py-1.5 text-right">{money.format(point.baselineCents ?? 0)}</td>}
               </tr>
             ))}
           </tbody>

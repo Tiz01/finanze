@@ -82,10 +82,18 @@ export function describeFrequency(rule: RecurringRule): string {
   return interval === 1 ? single : `Ogni ${interval} ${plural}`;
 }
 
-export function templateAmountText({ type, amountCents }: RecurringTemplate): string {
-  if (type === 'uscita') return formatCents(-amountCents);
-  if (type === 'entrata') return formatSignedCents(amountCents);
-  return formatCents(amountCents);
+interface AmountFormat {
+  format: (cents: number) => string;
+  formatSigned: (cents: number) => string;
+}
+
+export function templateAmountText(
+  { type, amountCents }: RecurringTemplate,
+  { format, formatSigned }: AmountFormat = { format: (cents) => formatCents(cents), formatSigned: (cents) => formatSignedCents(cents) },
+): string {
+  if (type === 'uscita') return format(-amountCents);
+  if (type === 'entrata') return formatSigned(amountCents);
+  return format(amountCents);
 }
 
 export function validateRule(rule: RecurringRule): string | null {

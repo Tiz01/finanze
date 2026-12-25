@@ -24,6 +24,7 @@ import { openNewTransfer } from './entryStore';
 import { notify, notifyError } from './feedback';
 import { InterestFields } from './InterestFields';
 import { Keypad } from './Keypad';
+import { useMoney } from './money';
 import { openReconcile } from './reconcileStore';
 import { Sheet } from './Sheet';
 import { StatGrid, StatTile } from './stats';
@@ -212,6 +213,7 @@ function CreditForm({
 const SMALL_BUTTON = 'min-h-11 rounded-xl px-2 text-sm font-semibold active:opacity-80';
 
 function PendingCredits({ accountId, pending, today }: { accountId: string; pending: InterestCredit[]; today: IsoDate }) {
+  const money = useMoney();
   const [correcting, setCorrecting] = useState(false);
   const first = pending[0];
   if (!first) return null;
@@ -228,7 +230,7 @@ function PendingCredits({ accountId, pending, today }: { accountId: string; pend
             {others > 0 && (others === 1 ? ' e un altro accredito' : ` e altri ${others} accrediti`)}
           </span>
         </span>
-        <span className="shrink-0 font-medium text-positive tabular-nums">+{formatCents(first.netCents)}</span>
+        <span className="shrink-0 font-medium text-positive tabular-nums">+{money.format(first.netCents)}</span>
       </div>
       <div className="mt-2 grid grid-cols-3 gap-2">
         <button
@@ -261,7 +263,7 @@ function PendingCredits({ accountId, pending, today }: { accountId: string; pend
           }}
           className={`${SMALL_BUTTON} mt-2 w-full border border-line`}
         >
-          Conferma tutti: +{formatCents(totalCents)}
+          Conferma tutti: +{money.format(totalCents)}
         </button>
       )}
       {correcting && <CreditForm key={first.date} accountId={accountId} credit={first} today={today} onClose={() => setCorrecting(false)} />}
@@ -270,6 +272,7 @@ function PendingCredits({ accountId, pending, today }: { accountId: string; pend
 }
 
 export function InterestAccountSection({ overview, today }: { overview: InterestOverview; today: IsoDate }) {
+  const money = useMoney();
   const { account, balanceCents, receivedCents, status } = overview;
   const [editing, setEditing] = useState(false);
   const { accruedNetCents, endDate, finished, next, pending, projection } = status;
@@ -279,23 +282,23 @@ export function InterestAccountSection({ overview, today }: { overview: Interest
       <div className="px-1 pt-4 pb-2">
         <div className="flex items-baseline justify-between gap-3 text-sm font-semibold text-muted">
           <h2 className="min-w-0 truncate">{account.name}</h2>
-          <span className="shrink-0 tabular-nums">{formatCents(balanceCents)}</span>
+          <span className="shrink-0 tabular-nums">{money.format(balanceCents)}</span>
         </div>
         {account.interest && <p className="text-xs text-muted">{interestTermsLabel(account.interest)}</p>}
       </div>
       <ListGroup>
         <PendingCredits accountId={account.id} pending={pending} today={today} />
         <StatGrid>
-          <StatTile label="Interessi ricevuti" value={formatCents(receivedCents)} />
+          <StatTile label="Interessi ricevuti" value={money.format(receivedCents)} />
           {next && (
-            <StatTile label="Maturati finora" value={formatCents(accruedNetCents)} hint={`Netti, arrivano il ${formatFullDate(next.date)}`} />
+            <StatTile label="Maturati finora" value={money.format(accruedNetCents)} hint={`Netti, arrivano il ${formatFullDate(next.date)}`} />
           )}
-          {next && <StatTile label="Prossimo accredito" value={`+${formatCents(next.netCents)}`} hint={`Stima, ${formatFullDate(next.date)}`} />}
+          {next && <StatTile label="Prossimo accredito" value={`+${money.format(next.netCents)}`} hint={`Stima, ${formatFullDate(next.date)}`} />}
           {projection && (
             <StatTile
               label={endDate ? 'A fine periodo' : 'Tra 12 mesi'}
-              value={formatCents(projection.balanceCents)}
-              hint={`+${formatCents(projection.interestNetCents)} di interessi`}
+              value={money.format(projection.balanceCents)}
+              hint={`+${money.format(projection.interestNetCents)} di interessi`}
             />
           )}
         </StatGrid>

@@ -6,8 +6,10 @@ import { pendingCount, pendingRecurring, templateAmountText, type PendingRecurri
 import type { IsoDate } from '../domain/types';
 import { openRecurringEntry } from './entryStore';
 import { notify, notifyError } from './feedback';
+import { useMoney } from './money';
 
 function PendingRow({ item, today }: { item: PendingRecurring; today: IsoDate }) {
+  const money = useMoney();
   const { accounts, categories } = useData();
   const { recurring, dates } = item;
   const occurrence = dates[0];
@@ -44,7 +46,7 @@ function PendingRow({ item, today }: { item: PendingRecurring; today: IsoDate })
           )}
         </span>
         <span className={`shrink-0 tabular-nums ${template.type === 'entrata' ? 'text-positive' : ''}`}>
-          {templateAmountText(template)}
+          {templateAmountText(template, money)}
         </span>
       </div>
       <div className="mt-2 grid grid-cols-3 gap-2">

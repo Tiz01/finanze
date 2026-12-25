@@ -9,6 +9,7 @@ import { routeHref } from '../../router';
 import { AmountField } from '../../ui/AmountField';
 import { Button, ButtonRow, Field, ListGroup, Segmented, SelectInput, TextInput, ToggleRow } from '../../ui/controls';
 import { notify } from '../../ui/feedback';
+import { useMoney } from '../../ui/money';
 import { Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 
@@ -183,6 +184,7 @@ function RecurringForm({ recurring, onClose }: { recurring: Recurring | null; on
 }
 
 export function Ricorrenze() {
+  const money = useMoney();
   const { accounts, recurring } = useData();
   const [editing, setEditing] = useState<Recurring | 'new' | null>(null);
   const today = todayIso();
@@ -192,7 +194,7 @@ export function Ricorrenze() {
   );
 
   return (
-    <Screen title="Ricorrenze" back={{ href: routeHref('impostazioni'), label: 'Impostazioni' }}>
+    <Screen title="Ricorrenze" showsAmounts back={{ href: routeHref('impostazioni'), label: 'Impostazioni' }}>
       {sorted.length === 0 ? (
         <p className="pb-4 text-center text-muted">
           Stipendio, affitto, abbonamenti, PAC: alla scadenza te li propone in Home e li crea solo quando confermi.
@@ -200,7 +202,7 @@ export function Ricorrenze() {
       ) : (
         <ListGroup>
           {sorted.map((item) => (
-            <ButtonRow key={item.id} onClick={() => setEditing(item)} detail={templateAmountText(item.template)}>
+            <ButtonRow key={item.id} onClick={() => setEditing(item)} detail={templateAmountText(item.template, money)}>
               <span className="block truncate">{item.name}</span>
               <span className="block truncate text-xs text-muted">
                 {describeFrequency(item)} ·{' '}

@@ -40,8 +40,10 @@ import { routeHref } from '../router';
 import { Button, ButtonLink, DateChip, Field, ListGroup, SectionTitle, SelectChip, SelectInput, TextInput, ToggleRow } from '../ui/controls';
 import { DonutChart } from '../ui/DonutChart';
 import { notify, notifyError } from '../ui/feedback';
+import { HeroAmount } from '../ui/HeroAmount';
 import { InterestAccountSection, NewInterestAccountForm } from '../ui/InterestAccount';
 import { Keypad } from '../ui/Keypad';
+import { useMoney } from '../ui/money';
 import { NumberInput } from '../ui/NumberInput';
 import { openMovement } from '../ui/openMovement';
 import { Screen } from '../ui/Screen';
@@ -58,10 +60,6 @@ const STALE_PRICE_DAYS = 7;
 // Un grafico più corto di così si può ancora riempire indicando la data di acquisto.
 const SHORT_HISTORY_DAYS = 7;
 const MAX_HISTORY_ROWS = 60;
-
-function gainText(gainCents: number, gainRate: number | null): string {
-  return `${formatSignedCents(gainCents)}${gainRate === null ? '' : ` (${formatSignedRate(gainRate)})`}`;
-}
 
 function gainTone(gainCents: number): string {
   if (gainCents === 0) return 'text-muted';
@@ -349,7 +347,7 @@ function HoldingForm({
                       <span className="block">
                         {formatFullDate(trade.date)} · {trade.type === 'acquisto' ? 'Acquisto' : 'Vendita'}
                       </span>
-                      <span className="block truncate text-xs text-muted tabular-nums">{describeMovement(trade, lookups).details}</span>
+                      <span className="block truncate text-xs text-muted tabular-nums">{describeMovement(trade, lookups, formatQuotes).details}</span>
                     </span>
                     <span className="shrink-0 tabular-nums">{formatCents(trade.amountCents)}</span>
                   </button>
@@ -510,6 +508,7 @@ function OverviewValue({ swatch, label, value }: { swatch: string; label: string
 }
 
 function CashRow({ overview, today, onPress }: { overview: AccountOverview; today: IsoDate; onPress: () => void }) {
+  const money = useMoney();
   const { account, cashCents } = overview;
   const updated = `Aggiornata ${formatShortDate(account.initialBalanceDate, today).toLowerCase()}`;
   return (
@@ -518,7 +517,7 @@ function CashRow({ overview, today, onPress }: { overview: AccountOverview; toda
         <span className="block truncate">Liquidità</span>
         <span className="block truncate text-xs text-muted">{cashCents === account.initialBalanceCents ? updated : `${updated}, più i movimenti`}</span>
       </span>
-      <span className="shrink-0 tabular-nums">{formatCents(cashCents)}</span>
+      <span className="shrink-0 tabular-nums">{money.format(cashCents)}</span>
     </button>
   );
 }
@@ -540,6 +539,7 @@ function PriceNote({ summaries, syncState, today }: { summaries: HoldingSummary[
 }
 
 function HoldingRow({ summary, onPress }: { summary: HoldingSummary; onPress: () => void }) {
+  const money = useMoney();
   const { gainCents, gainRate, holding, priceMicros, quantityMicros, valueCents } = summary;
   const sold = quantityMicros === 0;
   return (
@@ -547,18 +547,19 @@ function HoldingRow({ summary, onPress }: { summary: HoldingSummary; onPress: ()
       <span className="min-w-0 flex-1">
         <span className="block truncate">{holding.instrument}</span>
         <span className="block truncate text-xs text-muted tabular-nums">
-          {sold ? 'Venduto tutto' : formatQuotes(quantityMicros)} · {formatMicros(priceMicros, 2)} €{holding.quoteSource ? '' : ' · a mano'}
+          {sold ? 'Venduto tutto' : money.formatQuotes(quantityMicros)} · {formatMicros(priceMicros, 2)} €{holding.quoteSource ? '' : ' · a mano'}
         </span>
       </span>
       <span className="shrink-0 text-right">
-        <span className="block tabular-nums">{formatCents(valueCents)}</span>
-        {!sold && <span className={`block text-xs font-medium tabular-nums ${gainTone(gainCents)}`}>{gainText(gainCents, gainRate)}</span>}
+        <span className="block tabular-nums">{money.format(valueCents)}</span>
+        {!sold && <span className={`block text-xs font-medium tabular-nums ${gainTone(gainCents)}`}>{money.formatSigned(gainCents)}{gainRate !== null && ` (${formatSignedRate(gainRate)})`}</span>}
       </span>
     </button>
   );
 }
 
 export function Investimenti() {
+  const money = useMoney();
   const { accounts, holdings, positions, realizedGains, transactions } = useData();
   const today = useToday();
   const syncState = usePriceSyncState();
@@ -615,15 +616,10 @@ export function Investimenti() {
   const latestTrade = transactions.filter(isTrade).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const usualHolding = active.find(({ id }) => id === latestTrade?.trade.holdingId) ?? active[0];
 
-  const hero = showOverview ? (
-    <>
-      <h1 className="text-sm font-medium text-muted">Totale dei conti investimento</h1>
-      <p className="text-5xl font-bold">{formatCents(overall.totalCents)}</p>
-    </>
-  ) : undefined;
+  const hero = showOverview ? <HeroAmount label="Totale dei conti investimento" cents={overall.totalCents} /> : undefined;
 
   return (
-    <Screen title="Investimenti" hero={hero}>
+    <Screen title="Investimenti" hero={hero} showsAmounts={!showOverview}>
       {showOverview && (
         <>
           <div className="rounded-2xl bg-surface">
@@ -644,19 +640,19 @@ export function Investimenti() {
               </DonutChart>
               <dl className="min-w-0 flex-1 space-y-2">
                 {(savings.length === 0 || summaries.length > 0) && (
-                  <OverviewValue swatch="bg-series-1" label={savings.length > 0 ? 'Strumenti' : 'Investito'} value={formatCents(overall.investedCents)} />
+                  <OverviewValue swatch="bg-series-1" label={savings.length > 0 ? 'Strumenti' : 'Investito'} value={money.format(overall.investedCents)} />
                 )}
-                {savings.length > 0 && <OverviewValue swatch="bg-series-4" label="Conti remunerati" value={formatCents(overall.savingsCents)} />}
-                {overviews.length > 0 && <OverviewValue swatch="bg-series-3" label="Liquidità" value={formatCents(overall.cashCents)} />}
+                {savings.length > 0 && <OverviewValue swatch="bg-series-4" label="Conti remunerati" value={money.format(overall.savingsCents)} />}
+                {overviews.length > 0 && <OverviewValue swatch="bg-series-3" label="Liquidità" value={money.format(overall.cashCents)} />}
               </dl>
             </div>
             {(summaries.length > 0 || savings.length > 0) && (
               <div className="border-t border-line">
                 <StatGrid>
-                  <StatTile label={savings.length > 0 ? 'Soldi versati' : 'Costo di acquisto'} value={formatCents(paidInCents)} />
+                  <StatTile label={savings.length > 0 ? 'Soldi versati' : 'Costo di acquisto'} value={money.format(paidInCents)} />
                   <StatTile
                     label="Guadagno o perdita"
-                    value={formatSignedCents(gainCents)}
+                    value={money.formatSigned(gainCents)}
                     hint={paidInCents > 0 ? formatSignedRate(gainCents / paidInCents) : undefined}
                     negative={gainCents < 0}
                   />
@@ -665,7 +661,7 @@ export function Investimenti() {
             )}
             {soldGainCents !== 0 && (
               <p className="border-t border-line px-4 py-2 text-xs text-muted">
-                Con le vendite hai già {soldGainCents > 0 ? 'guadagnato' : 'perso'} {formatCents(Math.abs(soldGainCents))}: sono nella liquidità, non nel guadagno qui sopra.
+                Con le vendite hai già {soldGainCents > 0 ? 'guadagnato' : 'perso'} {money.format(Math.abs(soldGainCents))}: sono nella liquidità, non nel guadagno qui sopra.
               </p>
             )}
             {summaries.length > 0 && <PriceNote summaries={summaries} syncState={syncState} today={today} />}
@@ -690,10 +686,10 @@ export function Investimenti() {
             <div className="px-1 pt-4 pb-2">
               <div className="flex items-baseline justify-between gap-3 text-sm font-semibold text-muted">
                 <h2 className="min-w-0 truncate">{account.name}</h2>
-                <span className="shrink-0 tabular-nums">{formatCents(totalCents)}</span>
+                <span className="shrink-0 tabular-nums">{money.format(totalCents)}</span>
               </div>
               <p className="text-xs text-muted tabular-nums">
-                Investito {formatCents(investedCents)} · Liquidità {formatCents(cashCents)}
+                Investito {money.format(investedCents)} · Liquidità {money.format(cashCents)}
               </p>
             </div>
             <ListGroup>

@@ -3,7 +3,6 @@ import { useData } from '../db/DataProvider';
 import { deleteTransaction, duplicateTransaction } from '../db/transactions';
 import { computeBalances } from '../domain/balances';
 import { formatDayHeading, todayIso } from '../domain/dates';
-import { formatSignedCents } from '../domain/money';
 import { lastVerifiedDate } from '../domain/reconcile';
 import {
   compareNewestFirst,
@@ -17,6 +16,7 @@ import {
 import type { Transaction } from '../domain/types';
 import { Button, Field, ListGroup, SelectChip, TextInput } from '../ui/controls';
 import { notify, notifyError, undoLastAction, useFeedback } from '../ui/feedback';
+import { useMoney } from '../ui/money';
 import { isEditable, openMovement } from '../ui/openMovement';
 import { closeReconcile, reconcileStore, resumeReconcile } from '../ui/reconcileStore';
 import { Screen } from '../ui/Screen';
@@ -27,6 +27,7 @@ import { TransactionRow, useRowLookups } from '../ui/TransactionRow';
 const PAGE_SIZE = 150;
 
 function ReconcileBanner() {
+  const money = useMoney();
   const request = useStore(reconcileStore);
   const { accounts, transactions } = useData();
   if (!request || request.open || request.realBalanceCents === null) return null;
@@ -42,7 +43,7 @@ function ReconcileBanner() {
         <p className="font-semibold">{account.name}: ora il saldo coincide con la banca</p>
       ) : (
         <>
-          <p className="font-semibold">Differenza con la banca su {account.name}: {formatSignedCents(difference)}</p>
+          <p className="font-semibold">Differenza con la banca su {account.name}: {money.formatSigned(difference)}</p>
           <p className="pt-0.5 text-muted">Se trovi il movimento mancante aggiungilo con +: la differenza si aggiorna da sola.</p>
         </>
       )}
@@ -158,9 +159,10 @@ export function Movimenti() {
   return (
     <Screen
       title="Movimenti"
+      showsAmounts
       action={
         lastUndo && (
-          <button type="button" onClick={() => void undoLastAction()} className="-my-1.5 min-h-11 shrink-0 px-1 text-sm font-semibold text-accent">
+          <button type="button" onClick={() => void undoLastAction()} className="-my-1.5 min-h-11 px-1 text-right text-sm leading-tight font-semibold text-accent">
             Annulla ultima azione
           </button>
         )

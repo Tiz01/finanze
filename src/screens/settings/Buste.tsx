@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { useData } from '../../db/DataProvider';
-import { formatCents } from '../../domain/money';
 import type { Budget } from '../../domain/types';
 import { routeHref } from '../../router';
 import { BudgetForm } from '../../ui/BudgetForm';
 import { Button, ButtonRow, ListGroup } from '../../ui/controls';
+import { useMoney } from '../../ui/money';
 import { Screen } from '../../ui/Screen';
 
 export function Buste() {
+  const money = useMoney();
   const { accounts, budgets, categories } = useData();
   const [editing, setEditing] = useState<Budget | 'new' | null>(null);
   const names = new Map(categories.map((category) => [category.id, category.name]));
@@ -22,13 +23,13 @@ export function Buste() {
   }
 
   return (
-    <Screen title="Buste" back={{ href: routeHref('impostazioni'), label: 'Impostazioni' }}>
+    <Screen title="Buste" showsAmounts back={{ href: routeHref('impostazioni'), label: 'Impostazioni' }}>
       {budgets.length === 0 ? (
         <p className="pb-4 text-center text-muted">Una busta tiene d’occhio quanto metti da parte ogni mese su un conto, oppure quanto spendi.</p>
       ) : (
         <ListGroup>
           {budgets.map((budget) => (
-            <ButtonRow key={budget.id} onClick={() => setEditing(budget)} detail={formatCents(budget.amountCents)}>
+            <ButtonRow key={budget.id} onClick={() => setEditing(budget)} detail={money.format(budget.amountCents)}>
               <span className="block truncate">{budget.name}</span>
               <span className="block truncate text-xs text-muted">{describe(budget)}</span>
             </ButtonRow>

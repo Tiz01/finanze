@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { useData } from '../db/DataProvider';
 import { budgetMovements, budgetProgress } from '../domain/budgets';
 import { addMonths, endOfMonth, formatMonthYear, startOfMonth } from '../domain/dates';
-import { formatCents } from '../domain/money';
 import type { Budget } from '../domain/types';
 import { BudgetForm } from './BudgetForm';
 import { Button } from './controls';
 import { openNewTransfer } from './entryStore';
+import { useMoney } from './money';
 import { MovementList } from './MovementList';
 import { PeriodStepper } from './PeriodStepper';
 import { Sheet } from './Sheet';
@@ -15,6 +15,7 @@ import { useToday } from './useToday';
 
 /** Cosa è successo in una busta, mese per mese. */
 export function BudgetSheet({ budget, onClose }: { budget: Budget; onClose: () => void }) {
+  const money = useMoney();
   const data = useData();
   const today = useToday();
   const currentMonth = startOfMonth(today);
@@ -28,7 +29,7 @@ export function BudgetSheet({ budget, onClose }: { budget: Budget; onClose: () =
   if (!progress) return null;
 
   const { pot, remainingCents, usedCents } = progress;
-  const target = `di ${formatCents(budget.amountCents)}`;
+  const target = `di ${money.format(budget.amountCents)}`;
   const isGoal = budget.kind === 'obiettivo';
   const countsOnlyExpenses = !isGoal && !budget.accountId;
   // Un obiettivo senza un conto suo vale per tutti i conti investimento: si propone il primo.
@@ -38,7 +39,7 @@ export function BudgetSheet({ budget, onClose }: { budget: Budget; onClose: () =
 
   return (
     <>
-      <Sheet title={budget.name} onClose={onClose} tall>
+      <Sheet title={budget.name} onClose={onClose} tall showsAmounts>
         <PeriodStepper
           label={formatMonthYear(month)}
           onPrevious={() => setMonth(addMonths(month, -1))}
@@ -49,15 +50,15 @@ export function BudgetSheet({ budget, onClose }: { budget: Budget; onClose: () =
           <StatGrid>
             {pot ? (
               <>
-                <StatTile label={pot.shared ? `Sul conto ${pot.account.name}` : 'Nella busta'} value={formatCents(pot.balanceCents)} hint={isCurrent ? 'Adesso' : 'A fine mese'} negative={pot.balanceCents < 0} />
-                <StatTile label="C’erano già" value={formatCents(pot.openingCents)} hint="A inizio mese" />
-                <StatTile label="Messi" value={formatCents(pot.paidInCents)} hint={isGoal ? target : undefined} />
-                <StatTile label="Spesi" value={formatCents(pot.spentCents)} hint={isGoal ? undefined : target} />
+                <StatTile label={pot.shared ? `Sul conto ${pot.account.name}` : 'Nella busta'} value={money.format(pot.balanceCents)} hint={isCurrent ? 'Adesso' : 'A fine mese'} negative={money.isNegative(pot.balanceCents)} />
+                <StatTile label="C’erano già" value={money.format(pot.openingCents)} hint="A inizio mese" />
+                <StatTile label="Messi" value={money.format(pot.paidInCents)} hint={isGoal ? target : undefined} />
+                <StatTile label="Spesi" value={money.format(pot.spentCents)} hint={isGoal ? undefined : target} />
               </>
             ) : (
               <>
-                <StatTile label={isGoal ? 'Messi' : 'Spesi'} value={formatCents(usedCents)} hint={target} />
-                <StatTile label={isGoal ? 'Mancano' : 'Restano'} value={formatCents(isGoal ? Math.max(0, remainingCents) : remainingCents)} negative={!isGoal && remainingCents < 0} />
+                <StatTile label={isGoal ? 'Messi' : 'Spesi'} value={money.format(usedCents)} hint={target} />
+                <StatTile label={isGoal ? 'Mancano' : 'Restano'} value={money.format(isGoal ? Math.max(0, remainingCents) : remainingCents)} negative={!isGoal && money.isNegative(remainingCents)} />
               </>
             )}
           </StatGrid>

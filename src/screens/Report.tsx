@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useData } from '../db/DataProvider';
 import { computeBalances, liquidityCents, liquiditySeries } from '../domain/balances';
-import { formatCents, formatOneDecimal, formatRate, formatSignedCents } from '../domain/money';
+import { formatOneDecimal, formatRate } from '../domain/money';
 import {
   formatMonthShort,
   formatPeriod,
@@ -25,6 +25,7 @@ import {
 } from '../domain/reports';
 import type { Category } from '../domain/types';
 import { ChevronRight, Field, SectionTitle, Segmented, TextInput } from '../ui/controls';
+import { useMoney } from '../ui/money';
 import { MovementsSheet } from '../ui/MovementsSheet';
 import { PeriodStepper } from '../ui/PeriodStepper';
 import { Screen } from '../ui/Screen';
@@ -121,6 +122,7 @@ function IncomeBySource({
   nettedCents: number;
   onOpen: (opened: Opened) => void;
 }) {
+  const money = useMoney();
   const rows = SOURCE_LABELS.map((item) => ({ ...item, cents: sources[item.source] }));
   const largest = Math.max(...rows.map((row) => row.cents));
 
@@ -135,7 +137,7 @@ function IncomeBySource({
               key={row.label}
               onPress={() => onOpen({ title: row.label, slice: { kind: 'fonte', source: row.source } })}
               label={row.label}
-              value={formatCents(row.cents)}
+              value={money.format(row.cents)}
               ratio={row.cents / largest}
               note={row.cents > 0 ? `${formatRate(row.cents / totalCents)} delle entrate` : undefined}
             />
@@ -143,7 +145,7 @@ function IncomeBySource({
         </ul>
       )}
       {nettedCents > 0 && (
-        <p className="pt-3 text-xs text-muted">Altri {formatCents(nettedCents)} di rimborsi sono già sottratti dalle spese.</p>
+        <p className="pt-3 text-xs text-muted">Altri {money.format(nettedCents)} di rimborsi sono già sottratti dalle spese.</p>
       )}
     </>
   );
@@ -171,6 +173,7 @@ function ExpensesByCategory({
   isMonth: boolean;
   onOpen: (opened: Opened) => void;
 }) {
+  const money = useMoney();
   if (rows.length === 0) return <EmptyNote>Nessuna spesa in questo periodo.</EmptyNote>;
 
   const largest = Math.max(...rows.map((row) => Math.max(row.cents, row.expectedCents ?? 0)));
@@ -198,13 +201,13 @@ function ExpensesByCategory({
                   {category?.name}
                 </>
               }
-              value={formatCents(row.cents)}
+              value={money.format(row.cents)}
               ratio={row.cents / largest}
               tickRatio={row.expectedCents === null ? undefined : row.expectedCents / largest}
               note={
                 row.averageCents === null ? undefined : (
                   <>
-                    {baselineLabel}: {formatCents(row.averageCents)}
+                    {baselineLabel}: {money.format(row.averageCents)}
                     {isMonth ? '' : ' al mese'}
                     {delta && <> · {delta}</>}
                   </>
@@ -219,6 +222,7 @@ function ExpensesByCategory({
 }
 
 function FixedVersusVariable({ fixedCents, variableCents, onOpen }: { fixedCents: number; variableCents: number; onOpen: (opened: Opened) => void }) {
+  const money = useMoney();
   const total = fixedCents + variableCents;
   if (total === 0) return <EmptyNote>Nessuna spesa in questo periodo.</EmptyNote>;
 
@@ -243,7 +247,7 @@ function FixedVersusVariable({ fixedCents, variableCents, onOpen }: { fixedCents
             <button type="button" onClick={() => onOpen({ title: row.title, slice: row.slice })} className="flex min-h-10 w-full items-center gap-2 text-left active:opacity-70">
               <span className={`size-2.5 shrink-0 rounded-[2px] ${row.fill}`} aria-hidden="true" />
               <span className="min-w-0 flex-1">{row.label}</span>
-              <span className="font-medium tabular-nums">{formatCents(row.cents)}</span>
+              <span className="font-medium tabular-nums">{money.format(row.cents)}</span>
               <span className="w-11 text-right text-muted tabular-nums">{formatRate(row.cents / total)}</span>
               <ChevronRight className="size-4" />
             </button>
@@ -256,6 +260,7 @@ function FixedVersusVariable({ fixedCents, variableCents, onOpen }: { fixedCents
 }
 
 function MonthByMonth({ rows }: { rows: ReturnType<typeof monthlyBreakdown> }) {
+  const money = useMoney();
   return (
     <table className="w-full text-sm tabular-nums">
       <thead>
@@ -270,9 +275,9 @@ function MonthByMonth({ rows }: { rows: ReturnType<typeof monthlyBreakdown> }) {
         {rows.map((row) => (
           <tr key={row.month}>
             <td className="py-1.5 text-left text-muted">{formatMonthShort(row.month)}</td>
-            <td className="py-1.5">{formatCents(row.incomeCents)}</td>
-            <td className="py-1.5">{formatCents(row.expenseCents)}</td>
-            <td className={`py-1.5 ${row.savingsCents < 0 ? 'text-danger' : ''}`}>{formatCents(row.savingsCents)}</td>
+            <td className="py-1.5">{money.format(row.incomeCents)}</td>
+            <td className="py-1.5">{money.format(row.expenseCents)}</td>
+            <td className={`py-1.5 ${money.isNegative(row.savingsCents) ? 'text-danger' : ''}`}>{money.format(row.savingsCents)}</td>
           </tr>
         ))}
       </tbody>
@@ -281,6 +286,7 @@ function MonthByMonth({ rows }: { rows: ReturnType<typeof monthlyBreakdown> }) {
 }
 
 export function Report() {
+  const money = useMoney();
   const data = useData();
   const { accounts, categories, transactions } = data;
   const today = useToday();
@@ -305,16 +311,14 @@ export function Report() {
   const months = useMemo(() => monthlyBreakdown(data, from, to), [data, from, to]);
   const series = useMemo(() => liquiditySeries(accounts, transactions, from, to), [accounts, transactions, from, to]);
 
-  const autonomy = useMemo(() => {
-    const liquidity = liquidityCents(accounts, computeBalances(accounts, transactions, today));
-    const baseline = averageMonthlyExpense(transactions, today);
-    return {
-      months: autonomyMonths(liquidity, baseline?.averageCents ?? null),
-      hint: baseline
-        ? `Oggi · ${baseline.months.length === 1 ? 'spese dell’ultimo mese' : `media ${baseline.months.length} mesi`}: ${formatCents(baseline.averageCents)}`
-        : 'Serve almeno un mese completo di spese',
-    };
-  }, [accounts, transactions, today]);
+  const baseline = useMemo(() => averageMonthlyExpense(transactions, today), [transactions, today]);
+  const autonomy = useMemo(
+    () => autonomyMonths(liquidityCents(accounts, computeBalances(accounts, transactions, today)), baseline?.averageCents ?? null),
+    [accounts, baseline, transactions, today],
+  );
+  const autonomyHint = baseline
+    ? `Oggi · ${baseline.months.length === 1 ? 'spese dell’ultimo mese' : `media ${baseline.months.length} mesi`}: ${money.format(baseline.averageCents)}`
+    : 'Serve almeno un mese completo di spese';
 
   const categoriesById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
 
@@ -338,7 +342,7 @@ export function Report() {
   }
 
   return (
-    <Screen title="Report">
+    <Screen title="Report" showsAmounts>
       <div className="space-y-2">
         <Segmented options={KIND_OPTIONS} value={kind} onChange={changeKind} fitLabels />
         {kind === 'personalizzato' ? (
@@ -375,25 +379,25 @@ export function Report() {
       <SectionTitle>Riepilogo</SectionTitle>
       <div className="overflow-hidden rounded-2xl bg-surface">
         <StatGrid>
-          <StatTile label="Entrate" value={formatCents(summary.incomeCents)} onPress={() => setOpened({ title: 'Entrate', slice: { kind: 'entrate' } })} />
-          <StatTile label="Uscite" value={formatCents(summary.expenseCents)} onPress={() => setOpened({ title: 'Uscite', slice: { kind: 'uscite' } })} />
-          <StatTile label="Risparmio netto" value={formatCents(summary.savingsCents)} negative={summary.savingsCents < 0} />
-          <StatTile label={investedLabel} value={formatCents(summary.investedCents)} />
+          <StatTile label="Entrate" value={money.format(summary.incomeCents)} onPress={() => setOpened({ title: 'Entrate', slice: { kind: 'entrate' } })} />
+          <StatTile label="Uscite" value={money.format(summary.expenseCents)} onPress={() => setOpened({ title: 'Uscite', slice: { kind: 'uscite' } })} />
+          <StatTile label="Risparmio netto" value={money.format(summary.savingsCents)} negative={money.isNegative(summary.savingsCents)} />
+          <StatTile label={investedLabel} value={money.format(summary.investedCents)} />
           <StatTile
             label="Rettifiche"
-            value={formatCents(summary.adjustmentCents)}
+            value={money.format(summary.adjustmentCents)}
             hint="Soldi non tracciati"
-            negative={summary.adjustmentCents < 0}
+            negative={money.isNegative(summary.adjustmentCents)}
           />
           <StatTile
             label="Mesi di autonomia"
-            value={autonomy.months === null ? '—' : formatOneDecimal(autonomy.months)}
-            hint={autonomy.hint}
+            value={autonomy === null ? '—' : formatOneDecimal(autonomy)}
+            hint={autonomyHint}
           />
         </StatGrid>
         {summary.marketCents !== 0 && (
           <p className="border-t border-line px-4 py-2 text-xs text-muted">
-            I conti investimento sono variati di {formatSignedCents(summary.marketCents)} per il mercato: non conta nel risparmio.
+            I conti investimento sono variati di {money.formatSigned(summary.marketCents)} per il mercato: non conta nel risparmio.
           </p>
         )}
       </div>
@@ -433,7 +437,7 @@ export function Report() {
           <ValueChart points={series} today={today} />
         ) : series[0] ? (
           <EmptyNote>
-            Per ora c’è un solo giorno: {formatCents(series[0].cents)}. La linea compare dal secondo giorno dopo aver inserito i saldi dei conti.
+            Per ora c’è un solo giorno: {money.format(series[0].cents)}. La linea compare dal secondo giorno dopo aver inserito i saldi dei conti.
           </EmptyNote>
         ) : (
           <EmptyNote>Nessun saldo in questo periodo: la linea parte dalla data del saldo iniziale dei conti.</EmptyNote>

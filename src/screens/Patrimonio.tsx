@@ -4,11 +4,13 @@ import { ACCOUNT_TYPE_LABELS } from '../domain/accounts';
 import { computeBalances } from '../domain/balances';
 import { addMonths, formatFullDate } from '../domain/dates';
 import { activeHoldings, summarizeHoldings } from '../domain/investments';
-import { formatCents, formatRate, formatSignedCents } from '../domain/money';
+import { formatRate } from '../domain/money';
 import { dailyNetWorth, lateEntries, monthlyChange, netWorth, netWorthWindow, type WealthKind } from '../domain/netWorth';
 import { routeHref } from '../router';
 import { ListGroup, SectionTitle, Segmented } from '../ui/controls';
 import { DonutChart } from '../ui/DonutChart';
+import { HeroAmount } from '../ui/HeroAmount';
+import { useMoney } from '../ui/money';
 import { Screen } from '../ui/Screen';
 import { useToday } from '../ui/useToday';
 import { ValueChart } from '../ui/ValueChart';
@@ -29,6 +31,7 @@ const SPANS = [
 type Span = (typeof SPANS)[number]['value'];
 
 export function Patrimonio() {
+  const money = useMoney();
   const { accounts, holdings, positions, transactions } = useData();
   const today = useToday();
   const [span, setSpan] = useState<Span>('tutto');
@@ -49,12 +52,7 @@ export function Patrimonio() {
   return (
     <Screen
       back={{ href: routeHref('home'), label: 'Home' }}
-      hero={
-        <>
-          <h1 className="text-sm font-medium text-muted">Patrimonio totale</h1>
-          <p className={`text-4xl font-bold ${totalCents < 0 ? 'text-danger' : ''}`}>{formatCents(totalCents)}</p>
-        </>
-      }
+      hero={<HeroAmount label="Patrimonio totale" cents={totalCents} />}
     >
       {parts.length === 0 ? (
         <p className="pt-8 text-center text-muted">Il patrimonio compare quando crei il primo conto.</p>
@@ -76,7 +74,7 @@ export function Patrimonio() {
                     <span className={`size-2.5 shrink-0 rounded-[2px] ${PARTS[kind].swatch}`} aria-hidden="true" />
                     {PARTS[kind].label}
                   </dt>
-                  <dd className={`font-semibold ${cents < 0 ? 'text-danger' : ''}`}>{formatCents(cents)}</dd>
+                  <dd className={`font-semibold ${money.isNegative(cents) ? 'text-danger' : ''}`}>{money.format(cents)}</dd>
                 </div>
               ))}
             </dl>
@@ -86,7 +84,7 @@ export function Patrimonio() {
           <div className="rounded-2xl bg-surface p-4">
             {change !== null && (
               <p className="pb-3 text-sm">
-                Nell’ultimo mese <span className={`font-semibold ${change < 0 ? 'text-danger' : change > 0 ? 'text-positive' : ''}`}>{formatSignedCents(change)}</span>
+                Nell’ultimo mese <span className={`font-semibold ${money.isNegative(change) ? 'text-danger' : !money.hidden && change > 0 ? 'text-positive' : ''}`}>{money.formatSigned(change)}</span>
               </p>
             )}
             <div className="pb-3">
@@ -114,7 +112,7 @@ export function Patrimonio() {
                       <span className="block truncate">{account.name}</span>
                       <span className="block truncate text-xs text-muted">{ACCOUNT_TYPE_LABELS[account.type]}</span>
                     </span>
-                    <span className={`shrink-0 tabular-nums ${cents < 0 ? 'text-danger' : ''}`}>{formatCents(cents)}</span>
+                    <span className={`shrink-0 tabular-nums ${money.isNegative(cents) ? 'text-danger' : ''}`}>{money.format(cents)}</span>
                   </div>
                 ))}
               </ListGroup>

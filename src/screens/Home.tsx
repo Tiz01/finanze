@@ -6,7 +6,7 @@ import { budgetProgress } from '../domain/budgets';
 import { formatMonthYear, startOfMonth } from '../domain/dates';
 import { forecastLiquidity } from '../domain/forecast';
 import { activeHoldings, summarizeHoldings } from '../domain/investments';
-import { formatCents, formatRate, formatSignedCents } from '../domain/money';
+import { formatRate } from '../domain/money';
 import { netWorth } from '../domain/netWorth';
 import { lastVerifiedDate, verifiedLabel } from '../domain/reconcile';
 import { movementsBehind, summarizePeriod } from '../domain/reports';
@@ -16,6 +16,8 @@ import { BudgetLinkCard } from '../ui/BudgetLinkCard';
 import { BudgetList } from '../ui/BudgetList';
 import { ButtonLink, ListGroup, SectionTitle } from '../ui/controls';
 import { ForecastSheet } from '../ui/ForecastSheet';
+import { HeroAmount } from '../ui/HeroAmount';
+import { useMoney } from '../ui/money';
 import { MovementsSheet } from '../ui/MovementsSheet';
 import { openReconcile } from '../ui/reconcileStore';
 import { RecurringCard } from '../ui/RecurringCard';
@@ -34,6 +36,7 @@ function AccountRow({
   verified: string;
   onPress: () => void;
 }) {
+  const money = useMoney();
   return (
     <button type="button" onClick={onPress} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-bg">
       <span className="min-w-0 flex-1">
@@ -41,7 +44,7 @@ function AccountRow({
         <span className="block truncate text-xs text-muted">{verified}</span>
       </span>
       <span className="shrink-0 text-right">
-        <span className={`block tabular-nums ${balance < 0 ? 'text-danger' : ''}`}>{formatCents(balance)}</span>
+        <span className={`block tabular-nums ${money.isNegative(balance) ? 'text-danger' : ''}`}>{money.format(balance)}</span>
         <span className="block text-xs font-medium text-accent">Aggiorna saldo reale</span>
       </span>
     </button>
@@ -49,6 +52,7 @@ function AccountRow({
 }
 
 export function Home() {
+  const money = useMoney();
   const data = useData();
   const { accounts, budgets, holdings, positions, reconciliations, recurring, settings, transactions } = data;
   const today = useToday();
@@ -64,7 +68,6 @@ export function Home() {
     () => netWorth(accounts, balances, summarizeHoldings(activeHoldings(holdings, accounts), positions, today)),
     [accounts, balances, holdings, positions, today],
   );
-  const liquidityText = formatCents(liquidity);
   const active = accounts.filter((account) => !account.archived);
   const liquid = active.filter((account) => account.contaComeLiquidita);
   const others = active.filter(({ contaComeLiquidita, type }) => !contaComeLiquidita && type !== 'investimento' && type !== 'remunerato');
@@ -82,16 +85,7 @@ export function Home() {
   );
 
   return (
-    <Screen
-      hero={
-        <>
-          <h1 className="text-sm font-medium text-muted">Liquidità disponibile</h1>
-          <p className={`font-bold ${liquidityText.length > 11 ? 'text-4xl' : 'text-5xl'} ${liquidity < 0 ? 'text-danger' : ''}`}>
-            {liquidityText}
-          </p>
-        </>
-      }
-    >
+    <Screen hero={<HeroAmount label="Liquidità disponibile" cents={liquidity} />}>
       {settings.demoLoaded && (
         <p className="mb-4 rounded-2xl bg-surface px-4 py-3 text-sm">
           Stai vedendo dati inventati.{' '}
@@ -119,16 +113,16 @@ export function Home() {
           <StatGrid>
             <StatTile
               label="A fine mese"
-              value={formatCents(forecast.cents)}
-              hint={forecast.items.length === 0 ? 'Niente in arrivo' : `${formatSignedCents(forecast.changeCents)} in arrivo`}
-              negative={forecast.cents < 0}
+              value={money.format(forecast.cents)}
+              hint={forecast.items.length === 0 ? 'Niente in arrivo' : `${money.formatSigned(forecast.changeCents)} in arrivo`}
+              negative={money.isNegative(forecast.cents)}
               onPress={() => setShowing('forecast')}
             />
             <StatTile
               label="Patrimonio totale"
-              value={formatCents(wealth.totalCents)}
+              value={money.format(wealth.totalCents)}
               hint="Conti e investimenti"
-              negative={wealth.totalCents < 0}
+              negative={money.isNegative(wealth.totalCents)}
               onPress={() => {
                 window.location.hash = routeHref('home/patrimonio');
               }}
@@ -165,9 +159,9 @@ export function Home() {
       <SectionTitle>{formatMonthYear(today)}</SectionTitle>
       <div className="overflow-hidden rounded-2xl bg-surface">
         <StatGrid>
-          <StatTile label="Entrate" value={formatCents(month.incomeCents)} onPress={() => setShowing('entrate')} />
-          <StatTile label="Uscite" value={formatCents(month.expenseCents)} onPress={() => setShowing('uscite')} />
-          <StatTile label="Risparmio netto" value={formatCents(month.savingsCents)} negative={month.savingsCents < 0} />
+          <StatTile label="Entrate" value={money.format(month.incomeCents)} onPress={() => setShowing('entrate')} />
+          <StatTile label="Uscite" value={money.format(month.expenseCents)} onPress={() => setShowing('uscite')} />
+          <StatTile label="Risparmio netto" value={money.format(month.savingsCents)} negative={money.isNegative(month.savingsCents)} />
           <StatTile
             label="Tasso di risparmio"
             value={month.savingsRate === null ? '—' : formatRate(month.savingsRate)}
@@ -176,7 +170,7 @@ export function Home() {
         </StatGrid>
         {month.adjustmentCents !== 0 && (
           <p className="border-t border-line px-4 py-2 text-xs text-muted">
-            Il risparmio comprende {formatCents(month.adjustmentCents)} di rettifiche.
+            Il risparmio comprende {money.format(month.adjustmentCents)} di rettifiche.
           </p>
         )}
       </div>
