@@ -110,6 +110,29 @@ describe('Aggiorna saldo reale', () => {
     ).rejects.toThrow(/non esiste/);
   });
 
+  it('può registrare la differenza come soldi spostati da un altro conto', async () => {
+    const accountId = await createAccount(accountDraft);
+    const otherId = await createAccount({ ...accountDraft, name: 'Viaggi', initialBalanceCents: 0 });
+    const undo = await reconcileAccount({ accountId: otherId, date: today, realBalanceCents: 25000, createAdjustment: false, transferAccountId: accountId });
+    expect(await db.transactions.toArray()).toMatchObject([{ type: 'trasferimento', amountCents: 25000, accountId, toAccountId: otherId, date: today }]);
+    const [verification] = await db.reconciliations.toArray();
+    expect(verification).toMatchObject({ accountId: otherId, realBalanceCents: 25000 });
+    expect(verification?.adjustmentId).toBeUndefined();
+    await undo();
+    expect(await db.transactions.count()).toBe(0);
+    expect(await db.reconciliations.count()).toBe(0);
+  });
+
+  it('se in banca ce ne sono meno, il trasferimento è in uscita', async () => {
+    const accountId = await createAccount(accountDraft);
+    const otherId = await createAccount({ ...accountDraft, name: 'Viaggi', initialBalanceCents: 0 });
+    await reconcileAccount({ accountId, date: today, realBalanceCents: 90000, createAdjustment: false, transferAccountId: otherId });
+    expect(await db.transactions.toArray()).toMatchObject([{ type: 'trasferimento', amountCents: 10000, accountId, toAccountId: otherId }]);
+    await expect(
+      reconcileAccount({ accountId, date: today, realBalanceCents: 1, createAdjustment: false, transferAccountId: accountId }),
+    ).rejects.toThrow(/altro conto/);
+  });
+
   it('l’annullamento toglie verifica e rettifica', async () => {
     const accountId = await createAccount(accountDraft);
     const undo = await reconcileAccount({ accountId, date: today, realBalanceCents: 90000, createAdjustment: true });

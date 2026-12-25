@@ -92,8 +92,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Niente ingrandimento con il doppio tocco, o digitando «77» sul tastierino la pagina si ingrandisce.
-   Va su ogni elemento: dentro una zona che scorre iOS riparte da capo e ignora la regola sui contenitori.
+/* Toglie l'attesa del doppio tocco. Va su ogni elemento: dentro una zona che scorre iOS riparte da capo e ignora
+   la regola sui contenitori. Da sola non basta contro l'ingrandimento: il resto lo fa ui/doubleTap.ts.
    In un layer, così touch-pan-y sul grafico continua a vincere. */
 @layer base {
   * {

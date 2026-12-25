@@ -16,16 +16,19 @@ import { PriceSync } from './ui/PriceSync';
 import { ReconcileSheet } from './ui/ReconcileSheet';
 import { TabBar } from './ui/TabBar';
 import { ToastHost } from './ui/ToastHost';
+import { TradeSheet } from './ui/TradeSheet';
 import { UpdateBanner } from './ui/UpdateBanner';
 
 // A parte, così la libreria dei grafici si carica solo quando serve.
 const Report = lazy(() => import('./screens/Report').then((module) => ({ default: module.Report })));
+const Patrimonio = lazy(() => import('./screens/Patrimonio').then((module) => ({ default: module.Patrimonio })));
 const Investimenti = lazy(() => import('./screens/Investimenti').then((module) => ({ default: module.Investimenti })));
 // Anche la lettura dei file delle banche: serve di rado.
 const Importa = lazy(() => import('./screens/settings/Importa').then((module) => ({ default: module.Importa })));
 
 const SCREENS: Record<Route, ComponentType> = {
   home: Home,
+  'home/patrimonio': Patrimonio,
   investimenti: Investimenti,
   movimenti: Movimenti,
   report: Report,
@@ -51,6 +54,7 @@ export function App() {
           <Suspense fallback={<main className="min-h-0 flex-1" />}>
             <Screen />
           </Suspense>
+          <TradeSheet />
           <EntrySheet />
           <ReconcileSheet />
           <PriceSync />

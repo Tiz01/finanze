@@ -1,16 +1,22 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useData } from '../db/DataProvider';
 import { backupReminder } from '../domain/backup';
 import { computeBalances, liquidityCents } from '../domain/balances';
 import { budgetProgress } from '../domain/budgets';
 import { formatMonthYear, startOfMonth } from '../domain/dates';
-import { formatCents, formatRate } from '../domain/money';
+import { forecastLiquidity } from '../domain/forecast';
+import { activeHoldings, summarizeHoldings } from '../domain/investments';
+import { formatCents, formatRate, formatSignedCents } from '../domain/money';
+import { netWorth } from '../domain/netWorth';
 import { lastVerifiedDate, verifiedLabel } from '../domain/reconcile';
-import { summarizePeriod } from '../domain/reports';
+import { movementsBehind, summarizePeriod } from '../domain/reports';
 import type { Account } from '../domain/types';
 import { routeHref } from '../router';
+import { BudgetLinkCard } from '../ui/BudgetLinkCard';
 import { BudgetList } from '../ui/BudgetList';
 import { ButtonLink, ListGroup, SectionTitle } from '../ui/controls';
+import { ForecastSheet } from '../ui/ForecastSheet';
+import { MovementsSheet } from '../ui/MovementsSheet';
 import { openReconcile } from '../ui/reconcileStore';
 import { RecurringCard } from '../ui/RecurringCard';
 import { Screen } from '../ui/Screen';
@@ -44,14 +50,20 @@ function AccountRow({
 
 export function Home() {
   const data = useData();
-  const { accounts, budgets, reconciliations, settings, transactions } = data;
+  const { accounts, budgets, holdings, positions, reconciliations, recurring, settings, transactions } = data;
   const today = useToday();
+  const [showing, setShowing] = useState<'forecast' | 'entrate' | 'uscite' | null>(null);
 
   const balances = useMemo(() => computeBalances(accounts, transactions, today), [accounts, transactions, today]);
   const month = useMemo(() => summarizePeriod(data, startOfMonth(today), today), [data, today]);
   const envelopes = useMemo(() => budgetProgress(budgets, data, startOfMonth(today), today), [budgets, data, today]);
 
   const liquidity = liquidityCents(accounts, balances);
+  const forecast = useMemo(() => forecastLiquidity(accounts, transactions, recurring, liquidity, today), [accounts, transactions, recurring, liquidity, today]);
+  const wealth = useMemo(
+    () => netWorth(accounts, balances, summarizeHoldings(activeHoldings(holdings, accounts), positions, today)),
+    [accounts, balances, holdings, positions, today],
+  );
   const liquidityText = formatCents(liquidity);
   const active = accounts.filter((account) => !account.archived);
   const liquid = active.filter((account) => account.contaComeLiquidita);
@@ -102,6 +114,29 @@ export function Home() {
         </a>
       )}
 
+      {active.length > 0 && (
+        <div className="mb-4 overflow-hidden rounded-2xl bg-surface">
+          <StatGrid>
+            <StatTile
+              label="A fine mese"
+              value={formatCents(forecast.cents)}
+              hint={forecast.items.length === 0 ? 'Niente in arrivo' : `${formatSignedCents(forecast.changeCents)} in arrivo`}
+              negative={forecast.cents < 0}
+              onPress={() => setShowing('forecast')}
+            />
+            <StatTile
+              label="Patrimonio totale"
+              value={formatCents(wealth.totalCents)}
+              hint="Conti e investimenti"
+              negative={wealth.totalCents < 0}
+              onPress={() => {
+                window.location.hash = routeHref('home/patrimonio');
+              }}
+            />
+          </StatGrid>
+        </div>
+      )}
+
       <RecurringCard today={today} />
 
       {active.length === 0 ? (
@@ -128,10 +163,10 @@ export function Home() {
       )}
 
       <SectionTitle>{formatMonthYear(today)}</SectionTitle>
-      <div className="rounded-2xl bg-surface">
+      <div className="overflow-hidden rounded-2xl bg-surface">
         <StatGrid>
-          <StatTile label="Entrate" value={formatCents(month.incomeCents)} />
-          <StatTile label="Uscite" value={formatCents(month.expenseCents)} />
+          <StatTile label="Entrate" value={formatCents(month.incomeCents)} onPress={() => setShowing('entrate')} />
+          <StatTile label="Uscite" value={formatCents(month.expenseCents)} onPress={() => setShowing('uscite')} />
           <StatTile label="Risparmio netto" value={formatCents(month.savingsCents)} negative={month.savingsCents < 0} />
           <StatTile
             label="Tasso di risparmio"
@@ -150,7 +185,18 @@ export function Home() {
         <>
           <SectionTitle>Buste del mese</SectionTitle>
           <BudgetList progress={envelopes} />
+          <BudgetLinkCard />
         </>
+      )}
+
+      {showing === 'forecast' && <ForecastSheet forecast={forecast} liquidityCents={liquidity} today={today} onClose={() => setShowing(null)} />}
+      {(showing === 'entrate' || showing === 'uscite') && (
+        <MovementsSheet
+          title={showing === 'entrate' ? 'Entrate' : 'Uscite'}
+          period={formatMonthYear(today)}
+          items={movementsBehind(data, { kind: showing }, startOfMonth(today), today)}
+          onClose={() => setShowing(null)}
+        />
       )}
     </Screen>
   );

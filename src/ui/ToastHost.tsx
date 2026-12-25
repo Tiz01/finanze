@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { dismissFeedback, undoLastAction, useFeedback } from './feedback';
 
 const VISIBLE_MS = 6000;
@@ -14,7 +15,8 @@ export function ToastHost() {
 
   if (!current) return null;
 
-  return (
+  // Fuori dalla cornice dell'app, come i pannelli: altrimenti con un pannello aperto «Annulla» resterebbe nascosto.
+  return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-50 flex justify-center px-page">
       <div
         role="status"
@@ -29,6 +31,7 @@ export function ToastHost() {
           </button>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

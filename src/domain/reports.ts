@@ -9,7 +9,7 @@ export interface ReportData {
   transactions: Transaction[];
 }
 
-interface NetAmounts {
+export interface NetAmounts {
   /** Quanto resta di ogni spesa dopo i rimborsi collegati. */
   expense: Map<string, number>;
   /** Quanto di ogni entrata conta come entrata. */
@@ -51,6 +51,24 @@ export interface IncomeSources {
   otherCents: number;
 }
 
+const SOURCE_CATEGORIES: Record<string, keyof IncomeSources> = {
+  [CATEGORY_IDS.stipendio]: 'salaryCents',
+  [CATEGORY_IDS.regaliRicevuti]: 'giftsCents',
+  [CATEGORY_IDS.rimborsi]: 'refundsCents',
+};
+
+function sourceOf({ categoryId }: Transaction): keyof IncomeSources {
+  return SOURCE_CATEGORIES[categoryId ?? ''] ?? 'otherCents';
+}
+
+function fixedCategoryIds(categories: Category[]): Set<string> {
+  return new Set(categories.filter((category) => category.fissa).map((category) => category.id));
+}
+
+function isFixedExpense({ categoryId, recurringId }: Transaction, fixedCategories: Set<string>): boolean {
+  return Boolean(recurringId) || (categoryId !== undefined && fixedCategories.has(categoryId));
+}
+
 export interface PeriodSummary {
   incomeCents: number;
   sources: IncomeSources;
@@ -82,7 +100,7 @@ export function summarizePeriod(
   const investmentAccounts = new Set(
     accounts.filter((account) => account.type === 'investimento').map((account) => account.id),
   );
-  const fixedCategories = new Set(categories.filter((category) => category.fissa).map((category) => category.id));
+  const fixedCategories = fixedCategoryIds(categories);
 
   const sources: IncomeSources = { salaryCents: 0, giftsCents: 0, refundsCents: 0, otherCents: 0 };
   let nettedRefundsCents = 0;
@@ -94,21 +112,18 @@ export function summarizePeriod(
 
   for (const transaction of transactions) {
     if (transaction.date < from || transaction.date > to) continue;
-    const { accountId, amountCents, categoryId, recurringId, toAccountId } = transaction;
+    const { accountId, amountCents, toAccountId } = transaction;
 
     switch (transaction.type) {
       case 'entrata': {
         const cents = net.income.get(transaction.id) ?? 0;
         nettedRefundsCents += amountCents - cents;
-        if (categoryId === CATEGORY_IDS.stipendio) sources.salaryCents += cents;
-        else if (categoryId === CATEGORY_IDS.regaliRicevuti) sources.giftsCents += cents;
-        else if (categoryId === CATEGORY_IDS.rimborsi) sources.refundsCents += cents;
-        else sources.otherCents += cents;
+        sources[sourceOf(transaction)] += cents;
         break;
       }
       case 'uscita': {
         const cents = net.expense.get(transaction.id) ?? 0;
-        if (recurringId || (categoryId && fixedCategories.has(categoryId))) fixedCents += cents;
+        if (isFixedExpense(transaction, fixedCategories)) fixedCents += cents;
         else variableCents += cents;
         break;
       }
@@ -123,6 +138,10 @@ export function summarizePeriod(
         if (leaving && !entering) investedCents -= amountCents;
         break;
       }
+      // Soldi che cambiano forma dentro lo stesso conto: né spesi né guadagnati.
+      case 'acquisto':
+      case 'vendita':
+        break;
     }
   }
 
@@ -146,6 +165,54 @@ export function summarizePeriod(
     savingsRate: incomeCents > 0 ? savingsCents / incomeCents : null,
     salarySavingsRate: salaryCents > 0 ? salarySavingsCents / salaryCents : null,
   };
+}
+
+export interface CountedMovement {
+  transaction: Transaction;
+  /** Quanto conta nella cifra, con il segno: al netto dei rimborsi può essere meno del suo importo. */
+  cents: number;
+}
+
+/** Una cifra del report di cui si vogliono vedere i movimenti. */
+export type ReportSlice =
+  | { kind: 'entrate' }
+  | { kind: 'uscite' }
+  | { kind: 'categoria'; categoryId: string }
+  | { kind: 'fonte'; source: keyof IncomeSources }
+  | { kind: 'fisse' }
+  | { kind: 'variabili' };
+
+/** I movimenti che formano una cifra del report: la loro somma è quella cifra. */
+export function movementsBehind({ categories, transactions }: ReportData, slice: ReportSlice, from: IsoDate, to: IsoDate): CountedMovement[] {
+  const net = netAmounts(transactions);
+  const fixedCategories = fixedCategoryIds(categories);
+
+  function counts(transaction: Transaction): boolean {
+    if (transaction.type === 'entrata') {
+      return slice.kind === 'entrate' || (slice.kind === 'fonte' && sourceOf(transaction) === slice.source);
+    }
+    if (transaction.type !== 'uscita') return false;
+    switch (slice.kind) {
+      case 'uscite':
+        return true;
+      case 'categoria':
+        return transaction.categoryId === slice.categoryId;
+      case 'fisse':
+        return isFixedExpense(transaction, fixedCategories);
+      case 'variabili':
+        return !isFixedExpense(transaction, fixedCategories);
+      default:
+        return false;
+    }
+  }
+
+  return transactions.flatMap((transaction): CountedMovement[] => {
+    if (transaction.date < from || transaction.date > to || !counts(transaction)) return [];
+    if (transaction.type === 'uscita') return [{ transaction, cents: -(net.expense.get(transaction.id) ?? 0) }];
+    const cents = net.income.get(transaction.id) ?? 0;
+    // Un rimborso già sottratto da una spesa non è un'entrata: comparirebbe con zero.
+    return cents === 0 ? [] : [{ transaction, cents }];
+  });
 }
 
 const BASELINE_MONTHS = 3;

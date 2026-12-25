@@ -39,6 +39,16 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
+/** Come `Field`, per un gruppo di pulsanti: dentro un'etichetta, toccarne il testo premerebbe il primo. */
+export function FieldGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label}>
+      <span className="mb-1 block text-sm font-medium text-muted">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 // Almeno 16px: con meno, iOS ingrandisce la pagina quando il campo prende il focus.
 const INPUT_CLASS = 'min-h-12 w-full min-w-0 rounded-xl border border-line bg-bg px-3 text-base text-ink';
 
@@ -226,9 +236,9 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="px-1 pt-4 pb-2 text-sm font-semibold text-muted first:pt-0">{children}</h2>;
 }
 
-function ChevronRight() {
+export function ChevronRight({ className = 'size-5' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={`shrink-0 text-muted ${className}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M9 6l6 6-6 6" />
     </svg>
   );

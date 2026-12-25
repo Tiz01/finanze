@@ -74,6 +74,8 @@ class FinanzeDB extends Dexie {
         const interest = DEFAULT_CATEGORIES.find(({ id }) => id === CATEGORY_IDS.interessi);
         if (interest && !(await categories.get(interest.id))) await categories.add(interest);
       });
+    // Acquisti e vendite di quote tra i movimenti, saldi passati nei conti: righe nuove, stesse tabelle.
+    this.version(7).stores({});
     this.on('populate', (transaction) => {
       void transaction.table('categories').bulkAdd([...DEFAULT_CATEGORIES]);
       void transaction.table('budgets').bulkAdd(defaultBudgets(new Set(DEFAULT_CATEGORIES.map(({ id }) => id))));

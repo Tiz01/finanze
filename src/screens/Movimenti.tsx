@@ -3,89 +3,28 @@ import { useData } from '../db/DataProvider';
 import { deleteTransaction, duplicateTransaction } from '../db/transactions';
 import { computeBalances } from '../domain/balances';
 import { formatDayHeading, todayIso } from '../domain/dates';
-import { formatCents, formatSignedCents } from '../domain/money';
+import { formatSignedCents } from '../domain/money';
 import { lastVerifiedDate } from '../domain/reconcile';
 import {
   compareNewestFirst,
   filterTransactions,
   groupByDay,
+  isEntryType,
   PERIOD_PRESETS,
   periodRange,
-  reimbursedTotals,
   type PeriodPreset,
 } from '../domain/transactions';
-import type { Account, Category, Transaction } from '../domain/types';
+import type { Transaction } from '../domain/types';
 import { Button, Field, ListGroup, SelectChip, TextInput } from '../ui/controls';
-import { openEditEntry } from '../ui/entryStore';
 import { notify, notifyError, undoLastAction, useFeedback } from '../ui/feedback';
+import { isEditable, openMovement } from '../ui/openMovement';
 import { closeReconcile, reconcileStore, resumeReconcile } from '../ui/reconcileStore';
 import { Screen } from '../ui/Screen';
 import { useStore } from '../ui/store';
 import { SwipeRow, type SwipeAction } from '../ui/SwipeRow';
+import { TransactionRow, useRowLookups } from '../ui/TransactionRow';
 
 const PAGE_SIZE = 150;
-
-function amountView(transaction: Transaction): { text: string; className: string } {
-  switch (transaction.type) {
-    case 'uscita':
-      return { text: formatCents(-transaction.amountCents), className: '' };
-    case 'entrata':
-      return { text: formatSignedCents(transaction.amountCents), className: 'text-positive' };
-    case 'trasferimento':
-      return { text: formatCents(transaction.amountCents), className: 'text-muted' };
-    case 'rettifica':
-      return { text: formatSignedCents(transaction.amountCents), className: 'text-muted' };
-  }
-}
-
-interface RowLookups {
-  accounts: Map<string, Account>;
-  categories: Map<string, Category>;
-  transactions: Map<string, Transaction>;
-  refunded: Map<string, number>;
-}
-
-function TransactionRow({ transaction, lookups }: { transaction: Transaction; lookups: RowLookups }) {
-  const category = transaction.categoryId ? lookups.categories.get(transaction.categoryId) : undefined;
-  const accountName = lookups.accounts.get(transaction.accountId)?.name ?? '';
-  const amount = amountView(transaction);
-
-  const fallback = transaction.type === 'trasferimento' ? 'Trasferimento' : 'Rettifica';
-  const title = transaction.note || category?.name || fallback;
-  const details =
-    transaction.type === 'trasferimento'
-      ? `${accountName} → ${transaction.toAccountId ? (lookups.accounts.get(transaction.toAccountId)?.name ?? '') : ''}`
-      : [transaction.note ? category?.name : undefined, accountName].filter(Boolean).join(' · ');
-
-  const refunded = lookups.refunded.get(transaction.id);
-  const original = transaction.reimbursesId ? lookups.transactions.get(transaction.reimbursesId) : undefined;
-  const originalCategory = original?.categoryId ? lookups.categories.get(original.categoryId) : undefined;
-
-  return (
-    <div className="flex min-h-14 items-center gap-3 px-3 py-2">
-      <span
-        aria-hidden="true"
-        style={category ? { backgroundColor: `${category.color}1f` } : undefined}
-        className={`flex size-10 shrink-0 items-center justify-center rounded-full text-xl ${category ? '' : 'bg-bg'}`}
-      >
-        {category?.emoji ?? '⇄'}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{title}</span>
-        <span className="block truncate text-xs text-muted">{details}</span>
-        {refunded !== undefined && (
-          <span className="block truncate text-xs text-positive">Rimborsati {formatCents(refunded)}</span>
-        )}
-        {original && (
-          <span className="block truncate text-xs text-muted">
-            Rimborso di: {original.note || originalCategory?.name}
-          </span>
-        )}
-      </span>
-      <span className={`shrink-0 tabular-nums ${amount.className}`}>{amount.text}</span>
-    </div>
-  );
-}
 
 function ReconcileBanner() {
   const request = useStore(reconcileStore);
@@ -120,7 +59,8 @@ function ReconcileBanner() {
 }
 
 export function Movimenti() {
-  const { accounts, categories, reconciliations, transactions } = useData();
+  const { accounts, categories, holdings, reconciliations, transactions } = useData();
+  const lookups = useRowLookups();
   const { lastUndo } = useFeedback();
   const today = todayIso();
 
@@ -150,13 +90,14 @@ export function Movimenti() {
     const context = {
       accountNames: new Map(accounts.map((account) => [account.id, account.name])),
       categoryNames: new Map(categories.map((category) => [category.id, category.name])),
+      holdingNames: new Map(holdings.map((holding) => [holding.id, holding.instrument])),
     };
     return filterTransactions(
       transactions,
       { query, categoryId: categoryId || undefined, accountId: accountId || undefined, ...range },
       context,
     ).sort(compareNewestFirst);
-  }, [accounts, categories, transactions, query, categoryId, accountId, period, customFrom, customTo, today]);
+  }, [accounts, categories, holdings, transactions, query, categoryId, accountId, period, customFrom, customTo, today]);
 
   useEffect(() => setLimit(PAGE_SIZE), [query, categoryId, accountId, period, customFrom, customTo]);
 
@@ -176,16 +117,6 @@ export function Movimenti() {
 
   const groups = useMemo(() => groupByDay(filtered.slice(0, limit)), [filtered, limit]);
 
-  const lookups = useMemo<RowLookups>(
-    () => ({
-      accounts: new Map(accounts.map((account) => [account.id, account])),
-      categories: new Map(categories.map((category) => [category.id, category])),
-      transactions: new Map(transactions.map((transaction) => [transaction.id, transaction])),
-      refunded: reimbursedTotals(transactions),
-    }),
-    [accounts, categories, transactions],
-  );
-
   function actionsFor(transaction: Transaction): SwipeAction[] {
     const remove: SwipeAction = {
       label: 'Elimina',
@@ -194,7 +125,10 @@ export function Movimenti() {
         deleteTransaction(transaction.id).then((undo) => notify('Movimento eliminato', undo), notifyError);
       },
     };
-    if (transaction.type === 'rettifica') return [remove];
+    if (!isEditable(transaction)) return [remove];
+    const edit: SwipeAction = { label: 'Modifica', tone: 'neutral', onPress: () => openMovement(transaction) };
+    // Un acquisto di quote ha il prezzo di quel giorno: copiarlo a oggi sarebbe sbagliato.
+    if (!isEntryType(transaction.type)) return [edit, remove];
     return [
       {
         label: 'Duplica',
@@ -203,7 +137,7 @@ export function Movimenti() {
           duplicateTransaction(transaction.id, today).then((undo) => notify('Movimento duplicato con la data di oggi', undo), notifyError);
         },
       },
-      { label: 'Modifica', tone: 'neutral', onPress: () => openEditEntry(transaction) },
+      edit,
       remove,
     ];
   }
@@ -311,7 +245,7 @@ export function Movimenti() {
               <SwipeRow
                 key={transaction.id}
                 actions={actionsFor(transaction)}
-                onTap={transaction.type === 'rettifica' ? undefined : () => openEditEntry(transaction)}
+                onTap={isEditable(transaction) ? () => openMovement(transaction) : undefined}
               >
                 <TransactionRow transaction={transaction} lookups={lookups} />
               </SwipeRow>

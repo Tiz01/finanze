@@ -3,6 +3,7 @@ import { CATEGORY_IDS } from '../domain/categories';
 import { addDays, addMonths, startOfMonth } from '../domain/dates';
 import { firstOccurrenceOnOrAfter } from '../domain/recurring';
 import { snapshotId } from '../domain/investments';
+import { tradeAmountCents } from '../domain/trades';
 import type {
   Account,
   Holding,
@@ -60,6 +61,7 @@ export function buildDemoData(today: IsoDate, now: Date = new Date()): {
       ...makeAccount('demo-remunerato', 'Conto Remunerato Demo', 'remunerato', 200000, start, false, createdAt(7)),
       interest: { ratePercentMicros: 3_000_000, rateKind: 'lordo' as const, taxPercentMicros: 26_000_000, intervalMonths: 1, startDate: start, termMonths: 12 },
     },
+    makeAccount('demo-viaggi', 'Viaggi Demo', 'corrente', 0, start, false, createdAt(8)),
   ];
 
   const drafts: (TransactionDraft & { id?: string })[] = [];
@@ -75,6 +77,7 @@ export function buildDemoData(today: IsoDate, now: Date = new Date()): {
     add(monthStart, 6, { type: 'uscita', amountCents: 45000, accountId: corrente, categoryId: 'cat-casa', note: 'Affitto (demo)' });
     add(monthStart, 7, { type: 'trasferimento', amountCents: 10000, accountId: corrente, toAccountId: 'demo-broker', note: 'Piano di accumulo (demo)' });
     add(monthStart, 8, { type: 'trasferimento', amountCents: 5000, accountId: corrente, toAccountId: 'demo-deposito', note: 'Risparmio (demo)' });
+    add(monthStart, 6, { type: 'trasferimento', amountCents: 20000, accountId: corrente, toAccountId: 'demo-viaggi', note: 'Soldi per i viaggi (demo)' });
     add(monthStart, 10, { type: 'uscita', amountCents: 1299, accountId: corrente, categoryId: 'cat-abbonamenti', note: 'Musica in streaming (demo)' });
     add(monthStart, 3, { type: 'uscita', amountCents: 4520, accountId: corrente, categoryId: 'cat-spesa', note: 'Supermercato (demo)' });
     add(monthStart, 12, { type: 'uscita', amountCents: 5180, accountId: corrente, categoryId: 'cat-spesa', note: 'Supermercato (demo)' });
@@ -90,7 +93,13 @@ export function buildDemoData(today: IsoDate, now: Date = new Date()): {
       add(monthStart, 18, { type: 'entrata', amountCents: 5000, accountId: corrente, categoryId: CATEGORY_IDS.regaliRicevuti, note: 'Regalo di compleanno (demo)' });
     }
     if (month === 2) {
-      add(monthStart, 11, { type: 'uscita', amountCents: 18900, accountId: corrente, categoryId: 'cat-viaggi', note: 'Weekend al mare (demo)', tags: ['demo', 'viaggio'] });
+      add(monthStart, 11, { type: 'uscita', amountCents: 18900, accountId: 'demo-viaggi', categoryId: 'cat-viaggi', note: 'Weekend al mare (demo)', tags: ['demo', 'viaggio'] });
+    }
+    // Il primo mese le quote ci sono già; poi una al mese con i soldi appena versati.
+    const priceMicros = [106_200_000, 103_800_000, 108_400_000][month - 1];
+    if (priceMicros !== undefined) {
+      const trade = { holdingId: 'demo-etf-mondo', quantityMicros: 1_000_000, priceMicros, feeCents: 0 };
+      add(monthStart, 9, { type: 'acquisto', amountCents: tradeAmountCents('acquisto', trade), accountId: 'demo-broker', trade });
     }
   }
 
@@ -165,31 +174,20 @@ export function buildDemoData(today: IsoDate, now: Date = new Date()): {
     },
   ];
 
-  // Due strumenti inventati, con un aggiornamento al mese.
+  // Due strumenti inventati: le quote del primo salgono con gli acquisti, i prezzi cambiano ogni mese.
   const holdings: Holding[] = [
     { id: 'demo-etf-mondo', accountId: 'demo-broker', instrument: 'ETF Mondo (demo)', isin: '', createdAt: createdAt(5) },
     { id: 'demo-etf-bond', accountId: 'demo-broker', instrument: 'ETF Obbligazioni 2028 (demo)', isin: '', createdAt: createdAt(6) },
   ];
-  const history = (holdingId: string, rows: readonly (readonly [number, number, number])[]): HoldingSnapshot[] =>
-    rows.flatMap(([quantityMicros, avgPriceMicros, priceMicros], month) => {
+  const history = (holdingId: string, quantityMicros: number, avgPriceMicros: number, prices: readonly number[]): HoldingSnapshot[] =>
+    prices.flatMap((priceMicros, month) => {
       const date = addMonths(start, month);
-      return date <= today
-        ? [{ id: snapshotId(holdingId, date), holdingId, date, quantityMicros, avgPriceMicros, priceMicros }]
-        : [];
+      const position = month === 0 ? { quantityMicros, avgPriceMicros } : {};
+      return date <= today ? [{ id: snapshotId(holdingId, date), holdingId, date, priceMicros, ...position }] : [];
     });
   const holdingSnapshots = [
-    ...history('demo-etf-mondo', [
-      [10_000_000, 100_000_000, 104_000_000],
-      [11_000_000, 100_360_000, 106_200_000],
-      [12_000_000, 100_750_000, 103_800_000],
-      [13_000_000, 101_120_000, 108_400_000],
-    ]),
-    ...history('demo-etf-bond', [
-      [20_000_000, 10_000_000, 10_050_000],
-      [20_000_000, 10_000_000, 10_120_000],
-      [20_000_000, 10_000_000, 10_180_000],
-      [20_000_000, 10_000_000, 10_210_000],
-    ]),
+    ...history('demo-etf-mondo', 10_000_000, 100_000_000, [104_000_000, 105_100_000, 104_700_000, 107_900_000]),
+    ...history('demo-etf-bond', 20_000_000, 10_000_000, [10_050_000, 10_120_000, 10_180_000, 10_210_000]),
   ];
 
   return { accounts, transactions: allTransactions, recurring, reconciliations, holdings, holdingSnapshots };

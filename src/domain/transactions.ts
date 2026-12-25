@@ -1,6 +1,11 @@
 import { addDays, addMonths, endOfMonth, isValidIsoDate, startOfMonth } from './dates';
 import { formatCentsPlain, MAX_AMOUNT_CENTS } from './money';
-import type { Account, Category, CategoryKind, IsoDate, Transaction, TransactionDraft, TransactionType } from './types';
+import { isTradeSide, tradeProblem } from './trades';
+import type { Account, Category, CategoryKind, EntryType, IsoDate, Transaction, TransactionDraft, TransactionType } from './types';
+
+export function isEntryType(type: TransactionType): type is EntryType {
+  return type === 'entrata' || type === 'uscita' || type === 'trasferimento';
+}
 
 /** Il primo problema del movimento, oppure null se è valido. */
 export function validateTransaction(draft: TransactionDraft): string | null {
@@ -8,6 +13,7 @@ export function validateTransaction(draft: TransactionDraft): string | null {
   if (!Number.isSafeInteger(draft.amountCents)) return 'L’importo deve essere un numero intero di centesimi';
   if (Math.abs(draft.amountCents) > MAX_AMOUNT_CENTS) return 'Importo troppo grande';
   if (!draft.accountId) return 'Manca il conto';
+  if (draft.trade !== undefined && !isTradeSide(draft.type)) return 'Solo un acquisto o una vendita ha delle quote';
 
   switch (draft.type) {
     case 'entrata':
@@ -29,6 +35,12 @@ export function validateTransaction(draft: TransactionDraft): string | null {
       if (draft.toAccountId) return 'Solo un trasferimento ha un conto di destinazione';
       if (draft.reimbursesId) return 'Solo un’entrata può essere un rimborso';
       return null;
+    case 'acquisto':
+    case 'vendita':
+      if (draft.toAccountId) return 'Solo un trasferimento ha un conto di destinazione';
+      if (draft.categoryId) return 'Un acquisto di quote non ha categoria';
+      if (draft.reimbursesId) return 'Solo un’entrata può essere un rimborso';
+      return tradeProblem(draft.type, draft.trade, draft.amountCents);
     default:
       return `Tipo di movimento sconosciuto: ${String(draft.type)}`;
   }
@@ -128,6 +140,8 @@ export interface TransactionFilter {
 export interface FilterContext {
   accountNames: Map<string, string>;
   categoryNames: Map<string, string>;
+  /** I nomi degli strumenti, per trovare acquisti e vendite. */
+  holdingNames?: Map<string, string>;
 }
 
 function searchableText(transaction: Transaction, context: FilterContext): string {
@@ -141,6 +155,7 @@ function searchableText(transaction: Transaction, context: FilterContext): strin
       transaction.toAccountId ? (context.accountNames.get(transaction.toAccountId) ?? '') : '',
       transaction.type === 'trasferimento' ? 'trasferimento' : '',
       transaction.type === 'rettifica' ? 'rettifica' : '',
+      isTradeSide(transaction.type) ? `${transaction.type} quote ${context.holdingNames?.get(transaction.trade?.holdingId ?? '') ?? ''}` : '',
       amount,
       amount.replaceAll('.', ''),
     ].join(' '),

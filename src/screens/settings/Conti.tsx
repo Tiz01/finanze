@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { createAccount, deleteAccount, updateAccount } from '../../db/accounts';
 import { useData } from '../../db/DataProvider';
 import { ACCOUNT_TYPE_LABELS, defaultCountsAsLiquidity } from '../../domain/accounts';
-import { balanceFieldsFor, computeBalances } from '../../domain/balances';
+import { computeBalances, rewriteBalance } from '../../domain/balances';
 import { todayIso } from '../../domain/dates';
 import { interestFormValues, parseInterestForm } from '../../domain/interest';
 import { formatCents } from '../../domain/money';
@@ -49,7 +49,8 @@ function AccountForm({
   function balanceFields() {
     if (!account || !editsCash) return { initialBalanceCents: initialCents, initialBalanceDate: initialDate };
     if (initialCents === balanceCents) return { initialBalanceCents: account.initialBalanceCents, initialBalanceDate: account.initialBalanceDate };
-    return balanceFieldsFor(account, initialCents, transactions, todayIso());
+    const { initialBalanceCents, initialBalanceDate, pastBalances } = rewriteBalance(account, initialCents, transactions, todayIso());
+    return { initialBalanceCents, initialBalanceDate, pastBalances };
   }
 
   async function save() {

@@ -1,5 +1,5 @@
 import { addDays, isValidIsoDate } from './dates';
-import type { Account, IsoDate, Transaction } from './types';
+import type { Account, BalancePoint, IsoDate, Transaction } from './types';
 
 /** Di quanto un movimento cambia i conti che tocca. */
 export function balanceEffects({ accountId, amountCents, toAccountId, type }: Transaction): [string | undefined, number][] {
@@ -9,6 +9,11 @@ export function balanceEffects({ accountId, amountCents, toAccountId, type }: Tr
       return [[accountId, amountCents]];
     case 'uscita':
       return [[accountId, -amountCents]];
+    // Le quote restano sullo stesso conto: cambiano solo i soldi non investiti.
+    case 'acquisto':
+      return [[accountId, -amountCents]];
+    case 'vendita':
+      return [[accountId, amountCents]];
     case 'trasferimento':
       return [
         [accountId, -amountCents],
@@ -60,6 +65,48 @@ export function balanceFieldsFor(
   return { initialBalanceCents: cents - (sameDay.get(account.id) ?? 0), initialBalanceDate: date };
 }
 
+/** Riscrive il saldo a una certa data, tenendo quello di prima: senza, l'andamento passato andrebbe perso. */
+export function rewriteBalance(account: Account, cents: number, transactions: Transaction[], date: IsoDate): Account {
+  const past = [...(account.pastBalances ?? []), { date: account.initialBalanceDate, cents: account.initialBalanceCents }].filter(
+    (point) => point.date < date,
+  );
+  const { pastBalances: _replaced, ...rest } = account;
+  return { ...rest, ...balanceFieldsFor(account, cents, transactions, date), ...(past.length > 0 ? { pastBalances: past } : {}) };
+}
+
+/** I saldi scritti di un conto, dal più vecchio: ognuno vale fino al successivo. */
+export function balancePoints(account: Account): BalancePoint[] {
+  return [...(account.pastBalances ?? []), { date: account.initialBalanceDate, cents: account.initialBalanceCents }];
+}
+
+/** Di quanto cambia il saldo di un conto giorno per giorno. Nel primo giorno c'è tutto il primo saldo noto. */
+export function balanceChanges(account: Account, transactions: Transaction[]): Map<IsoDate, number> {
+  const movements = new Map<IsoDate, number>();
+  for (const transaction of transactions) {
+    for (const [accountId, delta] of balanceEffects(transaction)) {
+      if (accountId === account.id) movements.set(transaction.date, (movements.get(transaction.date) ?? 0) + delta);
+    }
+  }
+  const days = [...movements].sort(([a], [b]) => (a < b ? -1 : 1));
+
+  const changes = new Map<IsoDate, number>();
+  const add = (date: IsoDate, delta: number) => changes.set(date, (changes.get(date) ?? 0) + delta);
+  let running = 0;
+  const points = balancePoints(account);
+  points.forEach((point, index) => {
+    // Dal saldo calcolato fin qui a quello scritto.
+    add(point.date, point.cents - running);
+    running = point.cents;
+    const until = points[index + 1]?.date;
+    for (const [date, delta] of days) {
+      if (date < point.date || (until !== undefined && date >= until)) continue;
+      add(date, delta);
+      running += delta;
+    }
+  });
+  return changes;
+}
+
 /** Per poche ore la liquidità di un conto investimento si è scritta in due campi a parte: ora è il saldo del conto. */
 export function mergeWrittenCash(account: Account & { cashCents?: unknown; cashDate?: unknown }, transactions: Transaction[]): Account {
   const { cashCents, cashDate, ...rest } = account;
@@ -76,12 +123,34 @@ export function liquidityCents(accounts: Account[], balances: Map<string, number
   return total;
 }
 
-export interface LiquidityPoint {
-  date: IsoDate;
-  cents: number;
-}
+export type LiquidityPoint = BalancePoint;
 
-const MAX_SERIES_POINTS = 400;
+export const MAX_SERIES_POINTS = 400;
+
+/** Il totale giorno per giorno di alcuni conti: ognuno entra alla data del suo primo saldo. */
+export function dailyTotals(accounts: Account[], transactions: Transaction[], from: IsoDate, to: IsoDate): BalancePoint[] {
+  if (accounts.length === 0) return [];
+  const changes = new Map<IsoDate, number>();
+  for (const account of accounts) {
+    for (const [date, delta] of balanceChanges(account, transactions)) changes.set(date, (changes.get(date) ?? 0) + delta);
+  }
+
+  const firstDate = accounts.flatMap((account) => balancePoints(account)[0]?.date ?? []).reduce((first, date) => (date < first ? date : first));
+  const start = from > firstDate ? from : firstDate;
+  if (start > to) return [];
+
+  let running = 0;
+  for (const [date, delta] of changes) {
+    if (date < start) running += delta;
+  }
+
+  const points: BalancePoint[] = [];
+  for (let date = start; date <= to; date = addDays(date, 1)) {
+    running += changes.get(date) ?? 0;
+    points.push({ date, cents: running });
+  }
+  return points;
+}
 
 /**
  * La liquidità giorno per giorno, dalla prima data in cui esiste un saldo.
@@ -94,36 +163,7 @@ export function liquiditySeries(
   to: IsoDate,
 ): LiquidityPoint[] {
   const liquid = accounts.filter((account) => account.contaComeLiquidita && !account.archived);
-  if (liquid.length === 0) return [];
-
-  const startDates = new Map(liquid.map((account) => [account.id, account.initialBalanceDate]));
-  const changes = new Map<IsoDate, number>();
-  const change = (date: IsoDate, delta: number) => changes.set(date, (changes.get(date) ?? 0) + delta);
-
-  for (const account of liquid) change(account.initialBalanceDate, account.initialBalanceCents);
-  for (const transaction of transactions) {
-    for (const [accountId, delta] of balanceEffects(transaction)) {
-      if (accountId === undefined) continue;
-      const start = startDates.get(accountId);
-      if (start !== undefined && transaction.date >= start) change(transaction.date, delta);
-    }
-  }
-
-  const firstDate = [...startDates.values()].reduce((first, date) => (date < first ? date : first));
-  const start = from > firstDate ? from : firstDate;
-  if (start > to) return [];
-
-  let running = 0;
-  for (const [date, delta] of changes) {
-    if (date < start) running += delta;
-  }
-
-  const points: LiquidityPoint[] = [];
-  for (let date = start; date <= to; date = addDays(date, 1)) {
-    running += changes.get(date) ?? 0;
-    points.push({ date, cents: running });
-  }
-  return thinOut(points, MAX_SERIES_POINTS);
+  return thinOut(dailyTotals(liquid, transactions, from, to), MAX_SERIES_POINTS);
 }
 
 /** Tiene al più `limit` punti a distanza regolare, sempre compresi il primo e l'ultimo. */

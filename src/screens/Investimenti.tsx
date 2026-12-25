@@ -8,6 +8,7 @@ import {
   accountOverviews,
   activeHoldings,
   formatMicros,
+  formatQuotes,
   hasPosition,
   investmentSeries,
   overviewTotals,
@@ -32,17 +33,22 @@ import {
 } from '../domain/money';
 import { interestOverviews } from '../domain/interest';
 import { isIsin, isSearchable, normalizeCode } from '../domain/quotes';
-import type { IsoDate } from '../domain/types';
+import { isTrade } from '../domain/trades';
+import type { HoldingSnapshot, IsoDate } from '../domain/types';
 import { usePriceSyncState, useInstrumentLookup, type InstrumentLookup, type PriceSyncState } from '../quotes';
 import { routeHref } from '../router';
-import { Button, ButtonLink, DateChip, Field, ListGroup, SectionTitle, SelectChip, SelectInput, TextInput } from '../ui/controls';
+import { Button, ButtonLink, DateChip, Field, ListGroup, SectionTitle, SelectChip, SelectInput, TextInput, ToggleRow } from '../ui/controls';
 import { DonutChart } from '../ui/DonutChart';
 import { notify, notifyError } from '../ui/feedback';
 import { InterestAccountSection, NewInterestAccountForm } from '../ui/InterestAccount';
 import { Keypad } from '../ui/Keypad';
+import { NumberInput } from '../ui/NumberInput';
+import { openMovement } from '../ui/openMovement';
 import { Screen } from '../ui/Screen';
 import { Sheet } from '../ui/Sheet';
 import { StatGrid, StatTile } from '../ui/stats';
+import { openNewTrade } from '../ui/tradeStore';
+import { describeMovement, useRowLookups } from '../ui/TransactionRow';
 import { useToday } from '../ui/useToday';
 import { ValueChart } from '../ui/ValueChart';
 
@@ -60,20 +66,6 @@ function gainText(gainCents: number, gainRate: number | null): string {
 function gainTone(gainCents: number): string {
   if (gainCents === 0) return 'text-muted';
   return gainCents < 0 ? 'text-danger' : 'text-positive';
-}
-
-function NumberInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <TextInput
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      onFocus={(event) => event.target.select()}
-      inputMode="decimal"
-      enterKeyHint="done"
-      autoComplete="off"
-      className="tabular-nums"
-    />
-  );
 }
 
 function LookupStatus({
@@ -123,6 +115,11 @@ function LookupStatus({
   );
 }
 
+/** Il punto di partenza di uno strumento nato con un acquisto: zero quote, e l'acquisto è già nell'elenco. */
+function isStartingPoint(row: HoldingSnapshot): boolean {
+  return row.quantityMicros === 0 && row.positionSetAt === undefined;
+}
+
 function HoldingForm({
   holdingId,
   summary,
@@ -134,7 +131,8 @@ function HoldingForm({
   today: IsoDate;
   onClose: () => void;
 }) {
-  const { accounts, holdings, holdingSnapshots } = useData();
+  const { accounts, holdings, holdingSnapshots, transactions } = useData();
+  const lookups = useRowLookups();
   const holding = holdings.find(({ id }) => id === holdingId);
 
   const options = accounts
@@ -148,6 +146,7 @@ function HoldingForm({
   const [avgText, setAvgText] = useState(summary ? formatMicros(summary.avgPriceMicros, 2) : '');
   const [priceText, setPriceText] = useState(summary ? formatMicros(summary.priceMicros, 2) : '');
   const [date, setDate] = useState(today);
+  const [paidFromAccount, setPaidFromAccount] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState('');
 
@@ -179,8 +178,12 @@ function HoldingForm({
     [holding, holdingSnapshots],
   );
   const positionCount = rows.filter(hasPosition).length;
+  const trades = holding ? transactions.filter((transaction) => isTrade(transaction) && transaction.trade.holdingId === holding.id) : [];
   // Nei prezzi automatici ogni giorno ha la sua riga: qui contano solo quote e prezzo di acquisto.
-  const history = [...rows].reverse().filter((row) => !automatic || hasPosition(row));
+  const history = [
+    ...trades.map((trade) => ({ key: trade.id, date: trade.date, trade, row: null })),
+    ...rows.filter((row) => (!automatic || hasPosition(row)) && !isStartingPoint(row)).map((row) => ({ key: row.id, date: row.date, trade: null, row })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
 
   async function save() {
     if (!hasText) return setError('Scrivi il codice o il nome dello strumento');
@@ -207,7 +210,7 @@ function HoldingForm({
         const unchanged = date === today && samePosition && (automatic !== null || summary?.priceMicros === price);
         await updateHolding(holding.id, draft, unchanged ? null : position, today);
       } else {
-        await createHolding(draft, position, today);
+        await createHolding(draft, position, today, { paidFromAccount });
       }
       notify(holding ? 'Strumento aggiornato' : 'Strumento aggiunto');
       onClose();
@@ -238,6 +241,28 @@ function HoldingForm({
   return (
     <Sheet title={holding ? holding.instrument : 'Nuovo strumento'} onClose={onClose} tall>
       <div className="space-y-3">
+        {holding && (
+          <div className="grid grid-cols-2 gap-2 pb-1">
+            <Button
+              onClick={() => {
+                onClose();
+                openNewTrade(holding.id, 'acquisto');
+              }}
+            >
+              Ho comprato
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!summary || summary.quantityMicros === 0}
+              onClick={() => {
+                onClose();
+                openNewTrade(holding.id, 'vendita');
+              }}
+            >
+              Ho venduto
+            </Button>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <Field label="Nome o codice">
             <TextInput value={instrument} onChange={(event) => setInstrument(event.target.value)} placeholder="Es. codice ETF" autoComplete="off" autoCapitalize="characters" />
@@ -274,10 +299,19 @@ function HoldingForm({
           </Field>
         </div>
         <p className="text-sm text-muted">
-          {!showManual && 'Da quella data il grafico conta queste quote con i prezzi di allora. '}
-          Se hai comprato a più riprese, puoi salvare più date, ogni volta con le quote totali e il prezzo medio di carico di quel momento.
+          {holding
+            ? 'Qui correggi i totali, se non tornano con il broker. Per un acquisto o una vendita usa i pulsanti in alto: quote, prezzo medio e liquidità si aggiornano da soli.'
+            : `${showManual ? '' : 'Da quella data il grafico conta queste quote con i prezzi di allora. '}Se le hai comprate a più riprese, scrivi le quote totali e il prezzo medio di carico.`}{' '}
           Per un’obbligazione, le quote sono il nominale diviso 100.
         </p>
+        {!holding && (
+          <ToggleRow
+            label="Togli la spesa dalla liquidità"
+            hint="Attivalo se le hai comprate adesso, con i soldi che erano su questo conto."
+            checked={paidFromAccount}
+            onChange={setPaidFromAccount}
+          />
+        )}
         {quantity !== null && avg !== null && price !== null && (
           <p className="rounded-xl bg-bg px-3 py-2 text-sm">
             Valore <span className="font-semibold tabular-nums">{formatCents(positionValueCents(quantity, price))}</span>
@@ -298,25 +332,45 @@ function HoldingForm({
 
         {history.length > 0 && (
           <div>
-            <span className="mb-1 block text-sm font-medium text-muted">Aggiornamenti</span>
+            <span className="mb-1 block text-sm font-medium text-muted">Storia</span>
             <div className="divide-y divide-line overflow-hidden rounded-2xl bg-bg text-sm">
-              {history.slice(0, MAX_HISTORY_ROWS).map((row) => (
-                <div key={row.id} className="flex min-h-12 items-center gap-3 px-3 py-1.5">
-                  <span className="min-w-0 flex-1">
-                    <span className="block">{formatFullDate(row.date)}</span>
-                    <span className="block truncate text-xs text-muted tabular-nums">
-                      {hasPosition(row)
-                        ? `${formatMicros(row.quantityMicros)} quote · acquisto ${formatMicros(row.avgPriceMicros, 2)} €${automatic ? '' : ` · ora ${formatMicros(row.priceMicros, 2)} €`}`
-                        : `Prezzo ${formatMicros(row.priceMicros, 2)} €`}
+              {history.slice(0, MAX_HISTORY_ROWS).map(({ key, row, trade }) =>
+                trade ? (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      openMovement(trade);
+                    }}
+                    className="flex min-h-12 w-full items-center gap-3 px-3 py-1.5 text-left active:bg-line"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block">
+                        {formatFullDate(trade.date)} · {trade.type === 'acquisto' ? 'Acquisto' : 'Vendita'}
+                      </span>
+                      <span className="block truncate text-xs text-muted tabular-nums">{describeMovement(trade, lookups).details}</span>
                     </span>
-                  </span>
-                  {(!hasPosition(row) || positionCount > 1) && (
-                    <button type="button" onClick={() => void removeUpdate(row.id)} className="min-h-10 shrink-0 px-1 font-medium text-danger">
-                      Elimina
-                    </button>
-                  )}
-                </div>
-              ))}
+                    <span className="shrink-0 tabular-nums">{formatCents(trade.amountCents)}</span>
+                  </button>
+                ) : (
+                  <div key={key} className="flex min-h-12 items-center gap-3 px-3 py-1.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{formatFullDate(row.date)}</span>
+                      <span className="block truncate text-xs text-muted tabular-nums">
+                        {hasPosition(row)
+                          ? `${formatQuotes(row.quantityMicros)} · acquisto ${formatMicros(row.avgPriceMicros, 2)} €${automatic ? '' : ` · ora ${formatMicros(row.priceMicros, 2)} €`}`
+                          : `Prezzo ${formatMicros(row.priceMicros, 2)} €`}
+                      </span>
+                    </span>
+                    {(!hasPosition(row) || positionCount > 1) && (
+                      <button type="button" onClick={() => void removeUpdate(row.id)} className="min-h-10 shrink-0 px-1 font-medium text-danger">
+                        Elimina
+                      </button>
+                    )}
+                  </div>
+                ),
+              )}
               {history.length > MAX_HISTORY_ROWS && (
                 <p className="px-3 py-2 text-xs text-muted">E altri {history.length - MAX_HISTORY_ROWS} più vecchi.</p>
               )}
@@ -326,9 +380,16 @@ function HoldingForm({
 
         {holding &&
           (confirmingDelete ? (
-            <Button variant="danger" className="w-full" onClick={() => void remove()}>
-              Conferma eliminazione
-            </Button>
+            <>
+              {trades.length > 0 && (
+                <p className="text-sm text-muted">
+                  Si eliminano anche {trades.length === 1 ? 'il suo acquisto o vendita' : `i suoi ${trades.length} acquisti e vendite`}, e la liquidità del conto torna a non contarli.
+                </p>
+              )}
+              <Button variant="danger" className="w-full" onClick={() => void remove()}>
+                Conferma eliminazione
+              </Button>
+            </>
           ) : (
             <Button variant="dangerOutline" className="w-full" onClick={() => setConfirmingDelete(true)}>
               Elimina strumento
@@ -408,7 +469,9 @@ function CashForm({ overview, today, onClose }: { overview: AccountOverview; tod
 
   return (
     <Sheet title={`Liquidità di ${account.name}`} onClose={onClose}>
-      <p className="text-center text-sm text-muted">Scrivi i soldi non investiti che vedi nel broker. Ora sono {formatCents(cashCents)}.</p>
+      <p className="text-center text-sm text-muted">
+        Scrivi i soldi non investiti che vedi nel broker. Ora sono {formatCents(cashCents)}: con versamenti, acquisti e vendite si aggiornano da soli.
+      </p>
       <p className={`py-3 text-center text-4xl font-semibold ${input === '' ? 'opacity-40' : ''}`}>{formatKeypadInput(input)}&nbsp;€</p>
       <div className="space-y-3">
         <Keypad
@@ -478,24 +541,25 @@ function PriceNote({ summaries, syncState, today }: { summaries: HoldingSummary[
 
 function HoldingRow({ summary, onPress }: { summary: HoldingSummary; onPress: () => void }) {
   const { gainCents, gainRate, holding, priceMicros, quantityMicros, valueCents } = summary;
+  const sold = quantityMicros === 0;
   return (
     <button type="button" onClick={onPress} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-bg">
       <span className="min-w-0 flex-1">
         <span className="block truncate">{holding.instrument}</span>
         <span className="block truncate text-xs text-muted tabular-nums">
-          {formatMicros(quantityMicros)} quote · {formatMicros(priceMicros, 2)} €{holding.quoteSource ? '' : ' · a mano'}
+          {sold ? 'Venduto tutto' : formatQuotes(quantityMicros)} · {formatMicros(priceMicros, 2)} €{holding.quoteSource ? '' : ' · a mano'}
         </span>
       </span>
       <span className="shrink-0 text-right">
         <span className="block tabular-nums">{formatCents(valueCents)}</span>
-        <span className={`block text-xs font-medium tabular-nums ${gainTone(gainCents)}`}>{gainText(gainCents, gainRate)}</span>
+        {!sold && <span className={`block text-xs font-medium tabular-nums ${gainTone(gainCents)}`}>{gainText(gainCents, gainRate)}</span>}
       </span>
     </button>
   );
 }
 
 export function Investimenti() {
-  const { accounts, holdings, holdingSnapshots, transactions } = useData();
+  const { accounts, holdings, positions, realizedGains, transactions } = useData();
   const today = useToday();
   const syncState = usePriceSyncState();
 
@@ -507,7 +571,7 @@ export function Investimenti() {
   const [chartInstrument, setChartInstrument] = useState(ALL_INSTRUMENTS);
 
   const active = useMemo(() => activeHoldings(holdings, accounts), [holdings, accounts]);
-  const summaries = useMemo(() => summarizeHoldings(active, holdingSnapshots, today), [active, holdingSnapshots, today]);
+  const summaries = useMemo(() => summarizeHoldings(active, positions, today), [active, positions, today]);
   const totals = portfolioTotals(summaries);
   const balances = useMemo(() => computeBalances(accounts, transactions, today), [accounts, transactions, today]);
   const overviews = useMemo(() => accountOverviews(accounts, summaries, balances), [accounts, summaries, balances]);
@@ -516,8 +580,8 @@ export function Investimenti() {
 
   const charted = active.find(({ id }) => id === chartInstrument);
   const series = useMemo(
-    () => investmentSeries(charted ? [charted] : active, holdingSnapshots, today),
-    [active, charted, holdingSnapshots, today],
+    () => investmentSeries(charted ? [charted] : active, positions, today),
+    [active, charted, positions, today],
   );
 
   if (overviews.length === 0 && savings.length === 0) {
@@ -546,6 +610,10 @@ export function Investimenti() {
   const paidInCents = totals.costCents + savings.reduce((sum, { capitalCents }) => sum + capitalCents, 0);
   const gainCents = totals.gainCents + savings.reduce((sum, { receivedCents }) => sum + receivedCents, 0);
   const cashOverview = overviews.find(({ account }) => account.id === editingCash);
+  const soldGainCents = transactions.reduce((sum, { id, trade }) => (active.some((holding) => holding.id === trade?.holdingId) ? sum + (realizedGains.get(id) ?? 0) : sum), 0);
+  // Il pulsante propone lo strumento comprato per ultimo: con un piano di accumulo è quasi sempre lo stesso.
+  const latestTrade = transactions.filter(isTrade).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const usualHolding = active.find(({ id }) => id === latestTrade?.trade.holdingId) ?? active[0];
 
   const hero = showOverview ? (
     <>
@@ -595,10 +663,20 @@ export function Investimenti() {
                 </StatGrid>
               </div>
             )}
+            {soldGainCents !== 0 && (
+              <p className="border-t border-line px-4 py-2 text-xs text-muted">
+                Con le vendite hai già {soldGainCents > 0 ? 'guadagnato' : 'perso'} {formatCents(Math.abs(soldGainCents))}: sono nella liquidità, non nel guadagno qui sopra.
+              </p>
+            )}
             {summaries.length > 0 && <PriceNote summaries={summaries} syncState={syncState} today={today} />}
           </div>
+          {usualHolding && (
+            <Button className="mt-3 w-full" onClick={() => openNewTrade(usualHolding.id, 'acquisto')}>
+              Ho comprato o venduto quote
+            </Button>
+          )}
           {manual.length > 0 && (
-            <Button className="mt-3 w-full" onClick={() => setUpdatingPrices(true)}>
+            <Button variant="secondary" className="mt-2 w-full" onClick={() => setUpdatingPrices(true)}>
               Aggiorna i prezzi
             </Button>
           )}
@@ -619,7 +697,7 @@ export function Investimenti() {
               </p>
             </div>
             <ListGroup>
-              {rows.map((summary) => (
+              {rows.toSorted((a, b) => Number(a.quantityMicros === 0) - Number(b.quantityMicros === 0)).map((summary) => (
                 <HoldingRow key={summary.holding.id} summary={summary} onPress={() => setEditing(summary.holding.id)} />
               ))}
               <CashRow overview={overview} today={today} onPress={() => setEditingCash(account.id)} />

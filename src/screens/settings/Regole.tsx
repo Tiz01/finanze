@@ -3,7 +3,7 @@ import { useData } from '../../db/DataProvider';
 import { createRule, deleteRule, updateRule } from '../../db/imports';
 import type { ImportRule } from '../../domain/types';
 import { routeHref } from '../../router';
-import { Button, ButtonRow, Field, ListGroup, Segmented, SelectInput, TextInput } from '../../ui/controls';
+import { Button, ButtonRow, Field, FieldGroup, ListGroup, Segmented, SelectInput, TextInput } from '../../ui/controls';
 import { notify } from '../../ui/feedback';
 import { Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
@@ -58,9 +58,9 @@ function RuleForm({ rule, onClose }: { rule: ImportRule | null; onClose: () => v
         <Field label="Se la descrizione contiene" hint="Non importa se è maiuscolo o minuscolo.">
           <TextInput value={contains} onChange={(event) => setContains(event.target.value)} autoComplete="off" autoCapitalize="characters" placeholder="Es. SUPERMERCATO" />
         </Field>
-        <Field label="Allora è">
+        <FieldGroup label="Allora è">
           <Segmented options={TARGET_OPTIONS} value={target} onChange={setTarget} />
-        </Field>
+        </FieldGroup>
         {target === 'categoria' ? (
           <Field label="Usa la categoria">
             <SelectInput value={categoryId} onChange={setCategoryId} options={[{ value: '', label: 'Scegli una categoria' }, ...categoryOptions]} />

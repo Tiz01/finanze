@@ -1,14 +1,9 @@
 import { useState } from 'react';
-import {
-  applyKeypadKey,
-  centsToKeypadInput,
-  formatCents,
-  formatKeypadInput,
-  keypadInputToCents,
-} from '../domain/money';
+import { formatCents, formatKeypadInput, keypadInputToCents } from '../domain/money';
 import { Button } from './controls';
 import { Keypad } from './Keypad';
 import { Sheet } from './Sheet';
+import { useKeypadInput } from './useKeypadInput';
 
 interface AmountFieldProps {
   title: string;
@@ -19,11 +14,11 @@ interface AmountFieldProps {
 
 export function AmountField({ title, cents, onChange, allowNegative = false }: AmountFieldProps) {
   const [open, setOpen] = useState(false);
-  const [input, setInput] = useState('');
+  const { input, press, reset } = useKeypadInput();
   const [negative, setNegative] = useState(false);
 
   function start() {
-    setInput(centsToKeypadInput(cents));
+    reset(cents);
     setNegative(cents < 0);
     setOpen(true);
   }
@@ -50,7 +45,7 @@ export function AmountField({ title, cents, onChange, allowNegative = false }: A
             {formatKeypadInput(input)}&nbsp;€
           </p>
           <div className="space-y-3">
-            <Keypad onKey={(key) => setInput((current) => applyKeypadKey(current, key))} />
+            <Keypad onKey={press} />
             <div className="flex gap-2">
               {allowNegative && (
                 <Button variant="secondary" className="flex-1" onClick={() => setNegative((current) => !current)}>

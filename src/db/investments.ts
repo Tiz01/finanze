@@ -1,9 +1,10 @@
 import { isValidIsoDate } from '../domain/dates';
 import { hasPosition, snapshotId, snapshotsByHolding } from '../domain/investments';
+import { TRADE_SIDES, tradeAmountCents } from '../domain/trades';
 import type { InstrumentMatch, PricePoint } from '../domain/quotes';
-import type { Holding, HoldingSnapshot, IsoDate } from '../domain/types';
+import type { Holding, HoldingSnapshot, IsoDate, Transaction } from '../domain/types';
 import { db } from './db';
-import type { Undo } from './transactions';
+import { prepareDraft, type Undo } from './transactions';
 
 export interface HoldingDraft {
   accountId: string;
@@ -45,18 +46,34 @@ async function assertInvestmentAccount(accountId: string): Promise<void> {
 }
 
 function snapshotOf(holdingId: string, position: PositionDraft): HoldingSnapshot {
-  return { ...position, id: snapshotId(holdingId, position.date), holdingId };
+  return { ...position, id: snapshotId(holdingId, position.date), holdingId, positionSetAt: new Date().toISOString() };
 }
 
-export async function createHolding(draft: HoldingDraft, position: PositionDraft, today: IsoDate): Promise<string> {
+/** Con `paidFromAccount` le quote sono un acquisto fatto con i soldi del conto, e la liquidità scende da sola. */
+export async function createHolding(
+  draft: HoldingDraft,
+  position: PositionDraft,
+  today: IsoDate,
+  { paidFromAccount = false } = {},
+): Promise<string> {
   const prepared = prepareHolding(draft);
   checkPosition(position, today);
   if (position.quantityMicros === 0) throw new Error('Scrivi quante quote hai');
   const id = crypto.randomUUID();
-  await db.transaction('rw', db.accounts, db.holdings, db.holdingSnapshots, async () => {
+  await db.transaction('rw', db.accounts, db.holdings, db.holdingSnapshots, db.transactions, async () => {
     await assertInvestmentAccount(prepared.accountId);
-    await db.holdings.add({ ...prepared, id, createdAt: new Date().toISOString() });
-    await db.holdingSnapshots.add(snapshotOf(id, position));
+    const createdAt = new Date().toISOString();
+    await db.holdings.add({ ...prepared, id, createdAt });
+    if (!paidFromAccount) {
+      await db.holdingSnapshots.add(snapshotOf(id, position));
+      return;
+    }
+    const { avgPriceMicros, date, priceMicros, quantityMicros } = position;
+    const trade = { holdingId: id, quantityMicros, priceMicros: avgPriceMicros, feeCents: 0 };
+    const movement = prepareDraft({ date, type: 'acquisto', accountId: prepared.accountId, amountCents: tradeAmountCents('acquisto', trade), trade });
+    // Si parte da zero quote: quelle che ci sono vengono dall'acquisto.
+    await db.holdingSnapshots.add({ id: snapshotId(id, date), holdingId: id, date, priceMicros, quantityMicros: 0, avgPriceMicros: 0 });
+    await db.transactions.add({ ...movement, id: crypto.randomUUID(), createdAt });
   });
   return id;
 }
@@ -83,19 +100,29 @@ export async function updateHolding(
   });
 }
 
+/** Con lo strumento se ne vanno anche i suoi acquisti e le sue vendite: senza, non si saprebbe di cosa sono. */
 export async function deleteHolding(id: string): Promise<Undo> {
-  return db.transaction('rw', db.holdings, db.holdingSnapshots, async () => {
+  return db.transaction('rw', db.holdings, db.holdingSnapshots, db.transactions, async () => {
     const holding: Holding | undefined = await db.holdings.get(id);
     if (!holding) throw new Error('Lo strumento non esiste più');
     const snapshots = await db.holdingSnapshots.where('holdingId').equals(id).toArray();
+    const trades = await tradesOf(id);
     await db.holdings.delete(id);
     await db.holdingSnapshots.where('holdingId').equals(id).delete();
+    await db.transactions.bulkDelete(trades.map((trade) => trade.id));
     return () =>
-      db.transaction('rw', db.holdings, db.holdingSnapshots, async () => {
+      db.transaction('rw', db.holdings, db.holdingSnapshots, db.transactions, async () => {
         await db.holdings.add(holding);
         await db.holdingSnapshots.bulkAdd(snapshots);
+        await db.transactions.bulkAdd(trades);
       });
   });
+}
+
+/** Acquisti e vendite di uno strumento. */
+export async function tradesOf(holdingId: string): Promise<Transaction[]> {
+  const trades = await db.transactions.where('type').anyOf([...TRADE_SIDES]).toArray();
+  return trades.filter(({ trade }) => trade?.holdingId === holdingId);
 }
 
 export interface PriceUpdate {

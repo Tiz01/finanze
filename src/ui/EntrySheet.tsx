@@ -4,15 +4,9 @@ import { confirmOccurrence } from '../db/recurring';
 import { addTransaction, editTransaction } from '../db/transactions';
 import { CATEGORY_IDS } from '../domain/categories';
 import { formatShortDate, todayIso } from '../domain/dates';
-import {
-  applyKeypadKey,
-  centsToKeypadInput,
-  formatCents,
-  formatKeypadInput,
-  keypadInputToCents,
-} from '../domain/money';
-import { defaultAccountId, parseTags, rankCategories, validateTransaction } from '../domain/transactions';
-import type { Account, Category, Transaction, TransactionDraft } from '../domain/types';
+import { formatCents, formatKeypadInput, keypadInputToCents } from '../domain/money';
+import { defaultAccountId, isEntryType, parseTags, rankCategories, validateTransaction } from '../domain/transactions';
+import type { Account, Category, EntryType, Transaction, TransactionDraft } from '../domain/types';
 import { routeHref } from '../router';
 import { Button, ButtonLink, DateChip, Field, Segmented, SelectChip, TextInput } from './controls';
 import { closeEntry, entryStore, type EntryRequest } from './entryStore';
@@ -21,13 +15,13 @@ import { notify } from './feedback';
 import { Keypad } from './Keypad';
 import { Sheet } from './Sheet';
 import { useStore } from './store';
+import { useKeypadInput } from './useKeypadInput';
 
 const TYPE_OPTIONS = [
   { value: 'uscita', label: 'Uscita' },
   { value: 'entrata', label: 'Entrata' },
   { value: 'trasferimento', label: 'Trasferimento' },
-] as const;
-type EntryType = (typeof TYPE_OPTIONS)[number]['value'];
+] as const satisfies readonly { value: EntryType; label: string }[];
 
 export function EntrySheet() {
   const request = useStore(entryStore);
@@ -77,8 +71,8 @@ function EntryForm({ request }: { request: EntryRequest }) {
 
   const transfer = request.mode === 'new' ? request.transfer : undefined;
 
-  const [type, setType] = useState<EntryType>(transfer ? 'trasferimento' : seed && seed.type !== 'rettifica' ? seed.type : 'uscita');
-  const [input, setInput] = useState(seed ? centsToKeypadInput(seed.amountCents) : '');
+  const [type, setType] = useState<EntryType>(transfer ? 'trasferimento' : seed && isEntryType(seed.type) ? seed.type : 'uscita');
+  const { input, press } = useKeypadInput(seed?.amountCents ?? transfer?.amountCents);
   const [accountId, setAccountId] = useState(() => {
     const preferred = transfer?.accountId ?? seed?.accountId ?? defaultAccountId(accounts, transactions, 'uscita') ?? '';
     // Per un versamento il conto di partenza non può essere quello di arrivo.
@@ -321,7 +315,7 @@ function EntryForm({ request }: { request: EntryRequest }) {
         <Keypad
           onKey={(key) => {
             setHint('');
-            setInput((current) => applyKeypadKey(current, key));
+            press(key);
           }}
         />
       </div>

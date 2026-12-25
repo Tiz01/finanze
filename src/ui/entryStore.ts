@@ -4,6 +4,8 @@ import { createStore } from './store';
 export interface TransferPreset {
   accountId?: string;
   toAccountId?: string;
+  /** L'importo proposto: la prima cifra digitata lo sostituisce. */
+  amountCents?: number;
 }
 
 export type EntryRequest =

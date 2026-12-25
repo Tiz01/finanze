@@ -13,6 +13,12 @@ export const ACCOUNT_TYPES = [
 ] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
+/** Un saldo scritto dalla persona, valido da quel giorno. */
+export interface BalancePoint {
+  date: IsoDate;
+  cents: number;
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -25,6 +31,8 @@ export interface Account {
   createdAt: string;
   /** Solo nei conti remunerati. */
   interest?: InterestTerms;
+  /** I saldi scritti prima dell'ultimo, dal più vecchio: servono all'andamento nel tempo. */
+  pastBalances?: BalancePoint[];
 }
 
 export type InterestRateKind = 'lordo' | 'netto';
@@ -43,8 +51,20 @@ export interface InterestTerms {
   creditedThrough?: IsoDate;
 }
 
-export const TRANSACTION_TYPES = ['entrata', 'uscita', 'trasferimento', 'rettifica'] as const;
+export const TRANSACTION_TYPES = ['entrata', 'uscita', 'trasferimento', 'rettifica', 'acquisto', 'vendita'] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+
+/** I movimenti che si scrivono con il «+» e che una ricorrenza può ripetere. */
+export type EntryType = 'entrata' | 'uscita' | 'trasferimento';
+
+/** Le quote di un acquisto o di una vendita. In milionesimi interi, come negli strumenti. */
+export interface Trade {
+  holdingId: string;
+  quantityMicros: number;
+  priceMicros: number;
+  /** Le commissioni, e per una vendita anche le tasse trattenute. */
+  feeCents: number;
+}
 
 export interface Transaction {
   id: string;
@@ -62,6 +82,8 @@ export interface Transaction {
   importId?: string;
   /** Per un rimborso: la spesa originale. */
   reimbursesId?: string;
+  /** Solo in acquisti e vendite di quote: l'importo comprende le commissioni. */
+  trade?: Trade;
   createdAt: string;
 }
 
@@ -196,6 +218,10 @@ export interface HoldingSnapshot {
   id: string;
   holdingId: string;
   date: IsoDate;
+  /** Quando la persona ha scritto le quote: gli acquisti dello stesso giorno registrati prima sono già compresi. */
+  positionSetAt?: string;
+  /** Calcolato da un acquisto o da una vendita: non è un aggiornamento salvato. */
+  derived?: true;
   /** Assenti se cambia solo il prezzo: valgono quelli dell'ultimo aggiornamento che li ha. */
   quantityMicros?: number;
   /** Prezzo medio di carico, per quota. */

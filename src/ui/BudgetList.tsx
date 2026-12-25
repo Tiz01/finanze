@@ -1,6 +1,8 @@
+import { useState } from 'react';
+import { useData } from '../db/DataProvider';
 import type { BudgetProgress, BudgetStatus } from '../domain/budgets';
 import { formatCents } from '../domain/money';
-import { routeHref } from '../router';
+import { BudgetSheet } from './BudgetSheet';
 
 // Un obiettivo non ancora raggiunto è neutro: diventa verde solo quando è raggiunto.
 const TONES: Record<BudgetStatus, { fill: string; track: string }> = {
@@ -11,20 +13,21 @@ const TONES: Record<BudgetStatus, { fill: string; track: string }> = {
   raggiunto: { fill: 'bg-good', track: 'bg-good/20' },
 };
 
-function statusText({ budget, remainingCents, status }: BudgetProgress): string {
+export function budgetStatusText({ budget, pot, remainingCents, status }: BudgetProgress): string {
   switch (status) {
     case 'superato':
       return `Superata di ${formatCents(-remainingCents)}`;
     case 'raggiunto':
-      return 'Obiettivo raggiunto';
+      return pot ? 'Ci hai messo tutto' : 'Obiettivo raggiunto';
     case 'in-corso':
-      return `Mancano ${formatCents(remainingCents)}`;
+      return pot ? `Mancano ${formatCents(remainingCents)} da mettere` : `Mancano ${formatCents(remainingCents)}`;
     case 'vicino':
-      return remainingCents === 0 ? 'Limite raggiunto' : `Restano solo ${formatCents(remainingCents)}`;
+      if (remainingCents === 0) return 'Limite raggiunto';
+      return pot ? `Solo ${formatCents(remainingCents)} prima del limite` : `Restano solo ${formatCents(remainingCents)}`;
     case 'regolare':
-      return budget.categoryIds.length === 0 && !budget.accountId
-        ? 'Nessuna categoria: tocca per sceglierle'
-        : `Restano ${formatCents(remainingCents)}`;
+      // Con un conto suo «restano» si confonderebbe con i soldi che ci sono dentro.
+      if (pot) return `Ancora ${formatCents(remainingCents)} prima del limite`;
+      return budget.categoryIds.length === 0 && !budget.accountId ? 'Tocca per scegliere cosa conta' : `Restano ${formatCents(remainingCents)}`;
   }
 }
 
@@ -47,34 +50,69 @@ function StatusIcon({ status }: { status: BudgetStatus }) {
   return null;
 }
 
-function BudgetRow({ progress }: { progress: BudgetProgress }) {
-  const { budget, fill, status, usedCents } = progress;
+function BudgetRow({ progress, onPress }: { progress: BudgetProgress; onPress: () => void }) {
+  const { budget, fill, pot, status, usedCents } = progress;
   const tone = TONES[status];
+  const target = ` di ${formatCents(budget.amountCents)}`;
+
   return (
-    <a href={routeHref('impostazioni/buste')} className="block px-4 py-3 active:bg-bg">
+    <button type="button" onClick={onPress} className="block w-full px-4 py-3 text-left active:bg-bg">
       <span className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 truncate">{budget.name}</span>
-        <span className="shrink-0 text-sm tabular-nums">
-          {formatCents(usedCents)} <span className="text-muted">di {formatCents(budget.amountCents)}</span>
-        </span>
+        {pot ? (
+          <span className={`shrink-0 font-semibold tabular-nums ${pot.balanceCents < 0 ? 'text-danger' : ''}`}>{formatCents(pot.balanceCents)}</span>
+        ) : (
+          <span className="shrink-0 text-sm tabular-nums">
+            {formatCents(usedCents)} <span className="text-muted">{target}</span>
+          </span>
+        )}
       </span>
+      {pot && (
+        <span className="flex items-center justify-between gap-3 text-xs text-muted">
+          <span className="flex min-w-0 items-center gap-1">
+            <StatusIcon status={status} />
+            {budgetStatusText(progress)}
+          </span>
+          <span className="shrink-0">{pot.shared ? 'sul conto' : 'nella busta'}</span>
+        </span>
+      )}
       <span className={`mt-1.5 block h-2 overflow-hidden rounded-[4px] ${tone.track}`} aria-hidden="true">
         <span className={`block h-full rounded-r-[4px] ${tone.fill}`} style={{ width: `${fill * 100}%` }} />
       </span>
-      <span className="mt-1 flex items-center gap-1 text-xs text-muted">
-        <StatusIcon status={status} />
-        {statusText(progress)}
-      </span>
-    </a>
+      {pot ? (
+        <span className="mt-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted tabular-nums">
+          <span>
+            Messi {formatCents(pot.paidInCents)}
+            {budget.kind === 'obiettivo' && target}
+          </span>
+          <span>
+            Spesi {formatCents(pot.spentCents)}
+            {budget.kind === 'tetto' && target}
+          </span>
+        </span>
+      ) : (
+        <span className="mt-1 flex items-center gap-1 text-xs text-muted">
+          <StatusIcon status={status} />
+          {budgetStatusText(progress)}
+        </span>
+      )}
+    </button>
   );
 }
 
+/** Le buste del mese. Toccandone una si vedono i movimenti che contiene, anche dei mesi passati. */
 export function BudgetList({ progress }: { progress: BudgetProgress[] }) {
+  const { budgets } = useData();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = budgets.find(({ id }) => id === openId);
   return (
-    <div className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
-      {progress.map((item) => (
-        <BudgetRow key={item.budget.id} progress={item} />
-      ))}
-    </div>
+    <>
+      <div className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+        {progress.map((item) => (
+          <BudgetRow key={item.budget.id} progress={item} onPress={() => setOpenId(item.budget.id)} />
+        ))}
+      </div>
+      {open && <BudgetSheet budget={open} onClose={() => setOpenId(null)} />}
+    </>
   );
 }

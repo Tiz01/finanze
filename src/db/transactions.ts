@@ -22,6 +22,7 @@ export function prepareDraft(draft: TransactionDraft): TransactionDraft {
   if (draft.recurringId) prepared.recurringId = draft.recurringId;
   if (draft.importId) prepared.importId = draft.importId;
   if (draft.reimbursesId) prepared.reimbursesId = draft.reimbursesId;
+  if (draft.trade) prepared.trade = draft.trade;
   return prepared;
 }
 

@@ -25,7 +25,7 @@ import {
 } from './types';
 
 /** Stessa versione dello schema Dexie: va aumentata insieme a ogni migrazione. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 const APP_ID = 'finanze';
 
@@ -176,7 +176,17 @@ function accountProblem(account: Account): string | null {
     const problem = interestTermsProblem(account.interest);
     if (problem) return `condizioni degli interessi: ${problem}`;
   }
-  return null;
+  return pastBalancesAreValid(account) ? null : 'i saldi passati non sono validi';
+}
+
+/** In ordine di data e tutti prima di quello iniziale: altrimenti l'andamento nel tempo sarebbe sbagliato. */
+function pastBalancesAreValid({ initialBalanceDate, pastBalances }: Account): boolean {
+  if (pastBalances === undefined) return true;
+  if (!Array.isArray(pastBalances) || !pastBalances.every(isRecord)) return false;
+  return pastBalances.every(({ cents, date }, index) => {
+    const next = pastBalances[index + 1]?.date ?? initialBalanceDate;
+    return isValidIsoDate(date) && Number.isSafeInteger(cents) && date < next;
+  });
 }
 
 function categoryProblem(category: Category): string | null {
@@ -247,7 +257,8 @@ function holdingProblem(holding: Holding, accountIds: Set<string>): string | nul
 function holdingSnapshotProblem(snapshot: HoldingSnapshot, holdingIds: Set<string>): string | null {
   if (!holdingIds.has(snapshot.holdingId)) return 'lo strumento non esiste';
   if (!isValidIsoDate(snapshot.date)) return 'la data non è valida';
-  const { avgPriceMicros, priceMicros, quantityMicros } = snapshot;
+  const { avgPriceMicros, positionSetAt, priceMicros, quantityMicros } = snapshot;
+  if (positionSetAt !== undefined && typeof positionSetAt !== 'string') return 'la data di inserimento non è valida';
   if ((quantityMicros === undefined) !== (avgPriceMicros === undefined)) return 'quote o prezzi non sono validi';
   const values = [priceMicros, quantityMicros ?? 0, avgPriceMicros ?? 0];
   return values.every((value) => Number.isSafeInteger(value) && value >= 0) ? null : 'quote o prezzi non sono validi';
@@ -273,6 +284,7 @@ function findProblem(data: BackupData): string | null {
   const accountIds = new Set(data.accounts.map((account) => account.id));
   const categoryIds = new Set(data.categories.map((category) => category.id));
   const expenseIds = new Set(data.transactions.filter((item) => item.type === 'uscita').map((item) => item.id));
+  const holdingIds = new Set(data.holdings.map((holding) => holding.id));
 
   for (const transaction of data.transactions) {
     const label = `Movimento del ${String(transaction.date)}`;
@@ -288,6 +300,7 @@ function findProblem(data: BackupData): string | null {
     if (transaction.reimbursesId && !expenseIds.has(transaction.reimbursesId)) {
       return `${label}: la spesa rimborsata non esiste.`;
     }
+    if (transaction.trade && !holdingIds.has(transaction.trade.holdingId)) return `${label}: lo strumento non esiste.`;
   }
 
   const movementIds = new Set(data.transactions.map((transaction) => transaction.id));
@@ -321,7 +334,6 @@ function findProblem(data: BackupData): string | null {
     if (problem) return `Strumento «${String(holding.instrument)}»: ${problem}.`;
   }
 
-  const holdingIds = new Set(data.holdings.map((holding) => holding.id));
   for (const snapshot of data.holdingSnapshots) {
     const problem = holdingSnapshotProblem(snapshot, holdingIds);
     if (problem) return `Aggiornamento del ${String(snapshot.date)} di uno strumento: ${problem}.`;

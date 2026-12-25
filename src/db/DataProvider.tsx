@@ -12,7 +12,8 @@ import type {
   Reconciliation,
   Transaction,
 } from '../domain/types';
-import { SETTING_DEMO, SETTING_LAST_BACKUP } from './data';
+import { replayTrades } from '../domain/trades';
+import { readDismissedLinks, SETTING_DEMO, SETTING_DISMISSED_LINKS, SETTING_LAST_BACKUP } from './data';
 import { db } from './db';
 
 export interface AppData {
@@ -25,10 +26,17 @@ export interface AppData {
   importProfiles: ImportProfile[];
   importRules: ImportRule[];
   holdings: Holding[];
+  /** Gli aggiornamenti salvati, così come sono stati scritti. */
   holdingSnapshots: HoldingSnapshot[];
+  /** Gli stessi, con le quote che cambiano a ogni acquisto e vendita: da qui si leggono valori e grafici. */
+  positions: HoldingSnapshot[];
+  /** Il guadagno di ogni vendita, per identificatore del movimento. */
+  realizedGains: ReadonlyMap<string, number>;
   settings: {
     demoLoaded: boolean;
     lastBackupAt?: string;
+    /** Le proposte di collegare una busta a un conto che sono state rifiutate. */
+    dismissedLinks: ReadonlySet<string>;
   };
 }
 
@@ -66,6 +74,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     const read = (key: string) => settings.find((row) => row.key === key)?.value;
     const lastBackupAt = read(SETTING_LAST_BACKUP);
+    const { realized, rows } = replayTrades(holdingSnapshots, transactions);
     return {
       accounts: [...accounts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
       categories: [...categories].sort((a, b) => a.order - b.order),
@@ -77,9 +86,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       importRules,
       holdings: [...holdings].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
       holdingSnapshots,
+      positions: rows,
+      realizedGains: realized,
       settings: {
         demoLoaded: read(SETTING_DEMO) === true,
         lastBackupAt: typeof lastBackupAt === 'string' ? lastBackupAt : undefined,
+        dismissedLinks: new Set(readDismissedLinks(read(SETTING_DISMISSED_LINKS))),
       },
     };
   }, [accounts, categories, transactions, recurring, reconciliations, budgets, importProfiles, importRules, holdings, holdingSnapshots, settings]);

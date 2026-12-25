@@ -7,6 +7,11 @@ import { db } from './db';
 
 export const SETTING_LAST_BACKUP = 'lastBackupAt';
 export const SETTING_DEMO = 'demoLoaded';
+export const SETTING_DISMISSED_LINKS = 'dismissedBudgetLinks';
+
+export function readDismissedLinks(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((key) => typeof key === 'string') : [];
+}
 
 export async function setSetting(key: string, value: unknown): Promise<void> {
   await db.settings.put({ key, value });

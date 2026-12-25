@@ -1,14 +1,13 @@
-import { thinOut } from './balances';
+import { MAX_SERIES_POINTS, thinOut } from './balances';
 import { addDays, daysBetween } from './dates';
 import { groupThousands } from './money';
 import type { Account, Holding, HoldingSnapshot, IsoDate } from './types';
 
 export const MICROS = 1_000_000;
 const MAX_WHOLE_UNITS = 1_000_000_000;
-const MAX_SERIES_POINTS = 400;
 
 // Quote e prezzi sono in milionesimi: da milionesimi × milionesimi a centesimi si divide per 10¹⁰.
-const MICROS_SQUARED_PER_CENT = 10_000_000_000n;
+export const MICROS_SQUARED_PER_CENT = 10_000_000_000n;
 
 /**
  * Legge quote e prezzi scritti a mano o copiati dal broker: 12,5 · 10,356 · 1.234,56 · 168.39.
@@ -65,6 +64,11 @@ export function formatMicros(micros: number, minDecimals = 0): string {
   const whole = groupThousands(String(Math.trunc(micros / MICROS)));
   const fraction = String(micros % MICROS).padStart(6, '0').replace(/0+$/, '').padEnd(minDecimals, '0');
   return fraction ? `${whole},${fraction}` : whole;
+}
+
+/** «1 quota», «12,5 quote». */
+export function formatQuotes(micros: number): string {
+  return `${formatMicros(micros)} ${micros === MICROS ? 'quota' : 'quote'}`;
 }
 
 /** Il controvalore in centesimi. BigInt perché il prodotto supera i numeri che JavaScript tiene esatti. */
@@ -243,7 +247,7 @@ export interface InvestmentPoint {
  * Valore e costo di acquisto giorno per giorno, dal primo aggiornamento a oggi.
  * Tra un aggiornamento e l'altro vale l'ultimo noto: sono i soli numeri che l'app ha davvero.
  */
-export function investmentSeries(holdings: Holding[], snapshots: HoldingSnapshot[], today: IsoDate): InvestmentPoint[] {
+export function dailyInvestments(holdings: Holding[], snapshots: HoldingSnapshot[], today: IsoDate): InvestmentPoint[] {
   const ids = new Set(holdings.map(({ id }) => id));
   const lists = [...snapshotsByHolding(snapshots.filter(({ holdingId, date }) => ids.has(holdingId) && date <= today)).values()];
   const firstDates = lists.flatMap((list) => list.find(hasPosition)?.date ?? []);
@@ -274,7 +278,12 @@ export function investmentSeries(holdings: Holding[], snapshots: HoldingSnapshot
     }
     points.push({ date, cents, baselineCents });
   }
-  return thinOut(points, MAX_SERIES_POINTS);
+  return points;
+}
+
+/** La stessa serie, con i punti che servono a un grafico. */
+export function investmentSeries(holdings: Holding[], snapshots: HoldingSnapshot[], today: IsoDate): InvestmentPoint[] {
+  return thinOut(dailyInvestments(holdings, snapshots, today), MAX_SERIES_POINTS);
 }
 
 /** Il prezzo automatico c'è, ma mancano le chiusure dal primo acquisto in poi. */
@@ -299,7 +308,8 @@ export function historyNeeded(
   today: IsoDate,
 ): HistoryRequest | null {
   const first = sorted.find(hasPosition)?.date;
-  const latest = sorted.at(-1)?.date;
+  // Un acquisto di oggi non dice che i giorni prima abbiano già il loro prezzo.
+  const latest = sorted.findLast(({ derived }) => !derived)?.date;
   if (!holding.quoteSource || !first || !latest) return null;
   if (isHistoryMissing(holding, sorted, today)) return { from: first, whole: true };
   return daysBetween(latest, lastPriceDate) > 1 ? { from: latest, whole: false } : null;

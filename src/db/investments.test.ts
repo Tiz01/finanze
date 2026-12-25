@@ -54,7 +54,7 @@ describe('strumenti', () => {
     const id = await etfA();
     expect(await db.holdings.get(id)).toMatchObject({ instrument: 'ETF-A', isin: 'XX0000000001', accountId: brokerId });
     expect(await db.holdingSnapshots.where('holdingId').equals(id).toArray()).toEqual([
-      { ...position(), id: `${id}|2026-10-01`, holdingId: id },
+      { ...position(), id: `${id}|2026-10-01`, holdingId: id, positionSetAt: expect.any(String) },
     ]);
   });
 

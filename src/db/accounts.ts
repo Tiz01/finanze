@@ -1,4 +1,4 @@
-import { balanceFieldsFor } from '../domain/balances';
+import { rewriteBalance } from '../domain/balances';
 import { isValidIsoDate } from '../domain/dates';
 import { interestTermsProblem } from '../domain/interest';
 import type { Account, IsoDate } from '../domain/types';
@@ -36,7 +36,16 @@ export async function updateAccount(id: string, draft: AccountDraft): Promise<vo
     }
     const creditedThrough = previous.interest?.creditedThrough;
     const interest = prepared.interest && creditedThrough ? { ...prepared.interest, creditedThrough } : prepared.interest;
-    await db.accounts.put({ ...prepared, ...(interest ? { interest } : {}), id, createdAt: previous.createdAt });
+    // I saldi passati valgono fino a quello iniziale: spostandolo indietro, quelli dopo non servono più.
+    const pastBalances = (prepared.pastBalances ?? previous.pastBalances ?? []).filter(({ date }) => date < prepared.initialBalanceDate);
+    const { pastBalances: _replaced, ...fields } = prepared;
+    await db.accounts.put({
+      ...fields,
+      ...(interest ? { interest } : {}),
+      ...(pastBalances.length > 0 ? { pastBalances } : {}),
+      id,
+      createdAt: previous.createdAt,
+    });
   });
 }
 
@@ -47,7 +56,7 @@ export async function setAccountBalance(id: string, cents: number, today: IsoDat
     const account = await db.accounts.get(id);
     if (!account) throw new Error('Il conto non esiste più');
     const movements = await db.transactions.where('accountId').equals(id).or('toAccountId').equals(id).toArray();
-    await db.accounts.put({ ...account, ...balanceFieldsFor(account, cents, movements, today) });
+    await db.accounts.put(rewriteBalance(account, cents, movements, today));
     return () => db.accounts.put(account).then(() => undefined);
   });
 }

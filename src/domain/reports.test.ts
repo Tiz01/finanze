@@ -7,8 +7,10 @@ import {
   baselineMonths,
   expensesByCategory,
   monthlyBreakdown,
+  movementsBehind,
   summarizePeriod,
   type ReportData,
+  type ReportSlice,
 } from './reports';
 import type { Account, Transaction } from './types';
 
@@ -478,5 +480,42 @@ describe('autonomyMonths', () => {
 
   it('con liquidità negativa vale zero', () => {
     expect(autonomyMonths(-5000, 100000)).toBe(0);
+  });
+});
+
+describe('i movimenti dietro una cifra', () => {
+  const cena = tx({ type: 'uscita', amountCents: 8000, categoryId: 'cat-ristoranti' });
+  const transactions = [
+    cena,
+    tx({ type: 'uscita', amountCents: 45000, categoryId: 'cat-casa' }),
+    tx({ type: 'uscita', amountCents: 2400, categoryId: 'cat-sport-salute', recurringId: 'palestra' }),
+    tx({ type: 'uscita', amountCents: 700, categoryId: 'cat-ristoranti', date: '2026-09-30' }),
+    tx({ type: 'entrata', amountCents: 140000, categoryId: CATEGORY_IDS.stipendio }),
+    tx({ type: 'entrata', amountCents: 5000, categoryId: CATEGORY_IDS.regaliRicevuti }),
+    tx({ type: 'entrata', amountCents: 4000, categoryId: CATEGORY_IDS.rimborsi, reimbursesId: cena.id }),
+    tx({ type: 'entrata', amountCents: 900, categoryId: CATEGORY_IDS.interessi }),
+    tx({ type: 'trasferimento', amountCents: 10000, toAccountId: 'broker' }),
+    tx({ type: 'rettifica', amountCents: -350 }),
+  ];
+  const behind = (slice: ReportSlice) => movementsBehind(data(transactions), slice, from, to);
+  const sum = (slice: ReportSlice) => behind(slice).reduce((total, { cents }) => total + cents, 0);
+
+  it('sommano esattamente la cifra che si è toccata', () => {
+    const result = summary(transactions);
+    expect(sum({ kind: 'entrate' })).toBe(result.incomeCents);
+    expect(sum({ kind: 'uscite' })).toBe(-result.expenseCents);
+    expect(sum({ kind: 'fisse' })).toBe(-result.fixedCents);
+    expect(sum({ kind: 'variabili' })).toBe(-result.variableCents);
+    for (const source of ['salaryCents', 'giftsCents', 'refundsCents', 'otherCents'] as const) {
+      expect(sum({ kind: 'fonte', source })).toBe(result.sources[source]);
+    }
+    for (const row of expensesByCategory(transactions, from, to)) {
+      expect(sum({ kind: 'categoria', categoryId: row.categoryId })).toBe(-row.cents);
+    }
+  });
+
+  it('una spesa rimborsata compare con quello che resta, il rimborso non tra le entrate', () => {
+    expect(behind({ kind: 'categoria', categoryId: 'cat-ristoranti' })).toEqual([{ transaction: cena, cents: -4000 }]);
+    expect(behind({ kind: 'fonte', source: 'refundsCents' })).toEqual([]);
   });
 });

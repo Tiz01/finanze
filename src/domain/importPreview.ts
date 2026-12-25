@@ -37,7 +37,10 @@ function signedOn(transaction: Transaction, accountId: string): number | null {
     case 'entrata':
       return transaction.accountId === accountId ? amountCents : null;
     case 'uscita':
+    case 'acquisto':
       return transaction.accountId === accountId ? -amountCents : null;
+    case 'vendita':
+      return transaction.accountId === accountId ? amountCents : null;
     case 'trasferimento':
       if (transaction.accountId === accountId) return -amountCents;
       return toAccountId === accountId ? amountCents : null;

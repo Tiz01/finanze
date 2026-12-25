@@ -3,7 +3,8 @@ import { useData } from '../../db/DataProvider';
 import { createRecurring, deleteRecurring, updateRecurring, type RecurringDraft } from '../../db/recurring';
 import { formatShortDate, todayIso } from '../../domain/dates';
 import { describeFrequency, templateAmountText } from '../../domain/recurring';
-import { RECURRING_UNITS, type Recurring, type RecurringRule, type RecurringUnit } from '../../domain/types';
+import { isEntryType } from '../../domain/transactions';
+import { RECURRING_UNITS, type EntryType, type Recurring, type RecurringRule, type RecurringUnit } from '../../domain/types';
 import { routeHref } from '../../router';
 import { AmountField } from '../../ui/AmountField';
 import { Button, ButtonRow, Field, ListGroup, Segmented, SelectInput, TextInput, ToggleRow } from '../../ui/controls';
@@ -15,8 +16,7 @@ const TYPE_OPTIONS = [
   { value: 'uscita', label: 'Uscita' },
   { value: 'entrata', label: 'Entrata' },
   { value: 'trasferimento', label: 'Trasferimento' },
-] as const;
-type RecurringType = (typeof TYPE_OPTIONS)[number]['value'];
+] as const satisfies readonly { value: EntryType; label: string }[];
 
 const FREQUENCY_OPTIONS = [
   { value: 'mensile', label: 'Ogni mese' },
@@ -36,9 +36,7 @@ function RecurringForm({ recurring, onClose }: { recurring: Recurring | null; on
   const preferred = selectable.find((account) => account.type === 'corrente') ?? selectable[0];
 
   const [name, setName] = useState(recurring?.name ?? '');
-  const [type, setType] = useState<RecurringType>(
-    template && template.type !== 'rettifica' ? template.type : 'uscita',
-  );
+  const [type, setType] = useState<EntryType>(template && isEntryType(template.type) ? template.type : 'uscita');
   const [cents, setCents] = useState(template?.amountCents ?? 0);
   const [accountId, setAccountId] = useState(template?.accountId ?? preferred?.id ?? '');
   const [toAccountId, setToAccountId] = useState(
@@ -61,7 +59,7 @@ function RecurringForm({ recurring, onClose }: { recurring: Recurring | null; on
       .map((category) => ({ value: category.id, label: `${category.emoji} ${category.name}` })),
   ];
 
-  function changeType(next: RecurringType) {
+  function changeType(next: EntryType) {
     setType(next);
     setCategoryId('');
     setError('');

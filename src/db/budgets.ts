@@ -1,5 +1,8 @@
+import { linkKey } from '../domain/budgets';
 import type { Budget } from '../domain/types';
+import { readDismissedLinks, SETTING_DISMISSED_LINKS } from './data';
 import { db } from './db';
+import type { Undo } from './transactions';
 
 export type BudgetDraft = Omit<Budget, 'id' | 'order'>;
 
@@ -41,4 +44,25 @@ export async function updateBudget(id: string, draft: BudgetDraft): Promise<void
 
 export async function deleteBudget(id: string): Promise<void> {
   await db.budgets.delete(id);
+}
+
+/** Da adesso la busta conta i soldi messi su quel conto, invece delle spese di una categoria. */
+export async function linkBudget(id: string, accountId: string): Promise<Undo> {
+  return db.transaction('rw', db.accounts, db.budgets, async () => {
+    const previous = await db.budgets.get(id);
+    if (!previous) throw new Error('La busta non esiste più');
+    if (!(await db.accounts.get(accountId))) throw new Error('Il conto non esiste più');
+    await db.budgets.put({ ...previous, kind: 'obiettivo', categoryIds: [], accountId });
+    return () => db.budgets.put(previous).then(() => undefined);
+  });
+}
+
+/** Non proporre più di collegare questa busta a questo conto. */
+export async function dismissBudgetLink(budgetId: string, accountId: string): Promise<Undo> {
+  return db.transaction('rw', db.settings, async () => {
+    const previous = readDismissedLinks((await db.settings.get(SETTING_DISMISSED_LINKS))?.value);
+    const save = (keys: string[]) => db.settings.put({ key: SETTING_DISMISSED_LINKS, value: keys });
+    await save([...new Set([...previous, linkKey(budgetId, accountId)])]);
+    return () => save(previous).then(() => undefined);
+  });
 }

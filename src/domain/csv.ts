@@ -1,11 +1,14 @@
+import { formatMicros, formatQuotes } from './investments';
 import { compareNewestFirst } from './transactions';
-import type { Account, Category, Transaction, TransactionType } from './types';
+import type { Account, Category, Holding, Transaction, TransactionType } from './types';
 
 const TYPE_LABELS: Record<TransactionType, string> = {
   entrata: 'Entrata',
   uscita: 'Uscita',
   trasferimento: 'Trasferimento',
   rettifica: 'Rettifica',
+  acquisto: 'Acquisto quote',
+  vendita: 'Vendita quote',
 };
 
 const HEADER = ['Data', 'Tipo', 'Importo', 'Conto', 'Conto di destinazione', 'Categoria', 'Nota', 'Tag'];
@@ -27,9 +30,13 @@ export function transactionsToCsv(
   transactions: Transaction[],
   accounts: Account[],
   categories: Category[],
+  holdings: Holding[] = [],
 ): string {
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
+  const instruments = new Map(holdings.map((holding) => [holding.id, holding.instrument]));
+  const noteOf = ({ note, trade }: Transaction) =>
+    trade ? `${formatQuotes(trade.quantityMicros)} di ${instruments.get(trade.holdingId) ?? 'uno strumento'} a ${formatMicros(trade.priceMicros, 2)} €` : (note ?? '');
 
   const rows = [...transactions].sort(compareNewestFirst).map((transaction) =>
     [
@@ -39,7 +46,7 @@ export function transactionsToCsv(
       textCell(accountNames.get(transaction.accountId) ?? ''),
       textCell(transaction.toAccountId ? (accountNames.get(transaction.toAccountId) ?? '') : ''),
       textCell(transaction.categoryId ? (categoryNames.get(transaction.categoryId) ?? '') : ''),
-      textCell(transaction.note ?? ''),
+      textCell(noteOf(transaction)),
       textCell((transaction.tags ?? []).join(', ')),
     ].join(';'),
   );

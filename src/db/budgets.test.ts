@@ -5,9 +5,9 @@ import { buildBackup, parseBackup, serializeBackup } from '../domain/backup';
 import { budgetProgress } from '../domain/budgets';
 import { DEFAULT_CATEGORIES } from '../domain/categories';
 import { createAccount, deleteAccount, type AccountDraft } from './accounts';
-import { createBudget, deleteBudget, updateBudget, type BudgetDraft } from './budgets';
+import { createBudget, deleteBudget, dismissBudgetLink, linkBudget, updateBudget, type BudgetDraft } from './budgets';
 import { createCategory, deleteCategory } from './categories';
-import { clearAllData, readAllData, replaceAllData } from './data';
+import { clearAllData, readAllData, readDismissedLinks, replaceAllData, SETTING_DISMISSED_LINKS } from './data';
 import { db } from './db';
 import { addTransaction } from './transactions';
 
@@ -233,5 +233,41 @@ describe('buste e backup', () => {
     await replaceAllData(parsed.backup.data);
     expect(await db.budgets.count()).toBe(4);
     expect(await db.transactions.count()).toBe(1);
+  });
+});
+
+describe('collegare una busta a un conto', () => {
+  it('la busta iniziale «Viaggi» conta i 250 € messi quando arriva lo stipendio', async () => {
+    const correnteId = await createAccount(accountDraft);
+    const viaggiId = await createAccount({ ...accountDraft, name: 'Viaggi', initialBalanceCents: 0 });
+    await addTransaction({ type: 'trasferimento', date: '2026-10-27', amountCents: 25000, accountId: correnteId, toAccountId: viaggiId });
+    const viaggi = async () => {
+      const budgets = (await db.budgets.toArray()).filter(({ id }) => id === 'busta-viaggi');
+      return budgetProgress(budgets, await readAllData(), '2026-10-01', today)[0];
+    };
+    expect((await viaggi())?.usedCents).toBe(0);
+
+    const undo = await linkBudget('busta-viaggi', viaggiId);
+    expect(await viaggi()).toMatchObject({ usedCents: 25000, status: 'raggiunto', pot: { balanceCents: 25000 } });
+    expect(await db.budgets.get('busta-viaggi')).toMatchObject({ name: 'Viaggi', amountCents: 20000, kind: 'obiettivo', categoryIds: [], order: 2 });
+
+    await undo();
+    expect(await db.budgets.get('busta-viaggi')).toMatchObject({ kind: 'tetto', categoryIds: ['cat-viaggi'] });
+  });
+
+  it('richiede una busta e un conto che esistono', async () => {
+    const id = await createAccount(accountDraft);
+    await expect(linkBudget('non-esiste', id)).rejects.toThrow(/busta/);
+    await expect(linkBudget('busta-viaggi', 'non-esiste')).rejects.toThrow(/conto/);
+  });
+
+  it('ricorda le proposte rifiutate, una volta sola, e si può annullare', async () => {
+    const dismissed = async () => readDismissedLinks((await db.settings.get(SETTING_DISMISSED_LINKS))?.value);
+    await dismissBudgetLink('a', '1');
+    await dismissBudgetLink('a', '1');
+    const undo = await dismissBudgetLink('b', '2');
+    expect(await dismissed()).toEqual(['a|1', 'b|2']);
+    await undo();
+    expect(await dismissed()).toEqual(['a|1']);
   });
 });

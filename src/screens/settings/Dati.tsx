@@ -181,7 +181,7 @@ export function Dati() {
   }
 
   async function exportCsv() {
-    const file = new File([transactionsToCsv(transactions, accounts, categories)], `finanze-movimenti-${todayIso()}.csv`, {
+    const file = new File([transactionsToCsv(transactions, accounts, categories, holdings)], `finanze-movimenti-${todayIso()}.csv`, {
       type: 'text/csv',
     });
     try {
